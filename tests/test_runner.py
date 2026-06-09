@@ -75,9 +75,10 @@ def test_run_experiment_rejects_task_when_base_already_passes(tmp_path: Path):
         eval_command="grep base app.txt",
         timeout_sec=60,
     )
+    agent_marker = tmp_path / "agent-ran"
     experiment = Experiment(
         id="exp",
-        agents=[Agent(id="shell", adapter="shell", command="bash solve.sh")],
+        agents=[Agent(id="shell", adapter="shell", command=f"printf ran > {agent_marker}")],
         tasks=[],
         configs={"baseline": HarnessConfig(id="baseline")},
         execution=ExecutionConfig(repeats=1, timeout_sec=60),
@@ -87,6 +88,36 @@ def test_run_experiment_rejects_task_when_base_already_passes(tmp_path: Path):
         run_experiment(experiment, {"already-passing": task}, tmp_path / "results")
 
     assert not (tmp_path / "results" / "runs.jsonl").read_text(encoding="utf-8")
+    assert not agent_marker.exists()
+
+
+def test_run_experiment_rejects_task_when_base_eval_cannot_run(tmp_path: Path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    make_repo(repo)
+    commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()
+    agent_marker = tmp_path / "agent-ran"
+    task = Task(
+        id="missing-eval",
+        repo=str(repo),
+        base_commit=commit,
+        instruction="Change app.txt.",
+        eval_command="definitely-not-an-agentlab-command",
+        timeout_sec=60,
+    )
+    experiment = Experiment(
+        id="exp",
+        agents=[Agent(id="shell", adapter="shell", command=f"printf ran > {agent_marker}")],
+        tasks=[],
+        configs={"baseline": HarnessConfig(id="baseline")},
+        execution=ExecutionConfig(repeats=1, timeout_sec=60),
+    )
+
+    with pytest.raises(TaskValidationError, match="could not run"):
+        run_experiment(experiment, {"missing-eval": task}, tmp_path / "results")
+
+    assert not (tmp_path / "results" / "runs.jsonl").read_text(encoding="utf-8")
+    assert not agent_marker.exists()
 
 
 def test_run_experiment_rejects_task_when_setup_fails(tmp_path: Path):
@@ -116,6 +147,38 @@ def test_run_experiment_rejects_task_when_setup_fails(tmp_path: Path):
 
     stderr_log = tmp_path / "results" / "logs" / "_validation" / "broken-setup" / "setup" / "stderr.log"
     assert stderr_log.read_text(encoding="utf-8") == "setup-failed"
+
+
+def test_run_experiment_runs_setup_before_agent_and_eval(tmp_path: Path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    make_repo(repo)
+    (repo / "solve.sh").write_text("test -f setup.txt && printf changed > app.txt\n", encoding="utf-8")
+    subprocess.run(["git", "add", "solve.sh"], cwd=repo, check=True, capture_output=True, text=True)
+    subprocess.run(["git", "commit", "-m", "require setup"], cwd=repo, check=True, capture_output=True, text=True)
+    commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()
+    task = Task(
+        id="setup-before-agent",
+        repo=str(repo),
+        base_commit=commit,
+        instruction="Change app.txt.",
+        eval_command="grep changed app.txt",
+        setup_command="printf ready > setup.txt",
+        timeout_sec=60,
+    )
+    experiment = Experiment(
+        id="exp",
+        agents=[Agent(id="shell", adapter="shell", command="bash solve.sh")],
+        tasks=[],
+        configs={"baseline": HarnessConfig(id="baseline")},
+        execution=ExecutionConfig(repeats=1, timeout_sec=60),
+    )
+
+    results_dir = run_experiment(experiment, {"setup-before-agent": task}, tmp_path / "results")
+
+    runs = [json.loads(line) for line in (results_dir / "runs.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert runs[0]["success"] is True
+    assert Path(runs[0]["workspace"], "setup.txt").read_text(encoding="utf-8") == "ready"
 
 
 def test_cli_run_loads_experiment_and_tasks(tmp_path: Path, monkeypatch):

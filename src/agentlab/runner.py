@@ -14,6 +14,9 @@ from .models import Agent, Experiment, HarnessConfig, RunResult, Task
 from .workspace import prepare_workspace
 
 
+_COMMAND_NOT_RUN_EXIT_CODES = {126, 127}
+
+
 class TaskValidationError(RuntimeError):
     pass
 
@@ -122,36 +125,88 @@ def _validate_task_base(task: Task, results_path: Path, workspace_root: Path) ->
         workspace_root / "_validation" / _path_id(task.id),
     )
     _run_setup(task, workspace, logs_dir / "setup", timeout_sec=task.timeout_sec)
-    result = subprocess.run(
-        ["bash", "-lc", task.eval_command],
-        cwd=workspace,
-        capture_output=True,
-        text=True,
-        timeout=task.timeout_sec,
+    result = _run_logged_shell(
+        command=task.eval_command,
+        workspace=workspace,
+        logs_dir=logs_dir,
+        stdout_name="base-eval-stdout.log",
+        stderr_name="base-eval-stderr.log",
+        timeout_sec=task.timeout_sec,
+        task_id=task.id,
+        description="base eval_command",
     )
-    (logs_dir / "base-eval-stdout.log").write_text(result.stdout, encoding="utf-8")
-    (logs_dir / "base-eval-stderr.log").write_text(result.stderr, encoding="utf-8")
     if result.returncode == 0:
         raise TaskValidationError(
             f"task {task.id!r} is invalid: eval_command already passes at base_commit {task.base_commit}"
+        )
+    if result.returncode in _COMMAND_NOT_RUN_EXIT_CODES:
+        raise TaskValidationError(
+            f"task {task.id!r} is invalid: eval_command could not run at base_commit {task.base_commit} "
+            f"(exit code {result.returncode})"
         )
 
 
 def _run_setup(task: Task, workspace: Path, logs_dir: Path, timeout_sec: int) -> None:
     if not task.setup_command:
         return
-    logs_dir.mkdir(parents=True, exist_ok=True)
-    result = subprocess.run(
-        ["bash", "-lc", task.setup_command],
-        cwd=workspace,
-        capture_output=True,
-        text=True,
-        timeout=timeout_sec,
+    result = _run_logged_shell(
+        command=task.setup_command,
+        workspace=workspace,
+        logs_dir=logs_dir,
+        stdout_name="stdout.log",
+        stderr_name="stderr.log",
+        timeout_sec=timeout_sec,
+        task_id=task.id,
+        description="setup_command",
     )
-    (logs_dir / "stdout.log").write_text(result.stdout, encoding="utf-8")
-    (logs_dir / "stderr.log").write_text(result.stderr, encoding="utf-8")
     if result.returncode != 0:
         raise TaskValidationError(f"task {task.id!r} setup_command failed with exit code {result.returncode}")
+
+
+def _run_logged_shell(
+    *,
+    command: str,
+    workspace: Path,
+    logs_dir: Path,
+    stdout_name: str,
+    stderr_name: str,
+    timeout_sec: int,
+    task_id: str,
+    description: str,
+) -> subprocess.CompletedProcess[str]:
+    logs_dir.mkdir(parents=True, exist_ok=True)
+    stdout_path = logs_dir / stdout_name
+    stderr_path = logs_dir / stderr_name
+    try:
+        result = subprocess.run(
+            ["bash", "-lc", command],
+            cwd=workspace,
+            capture_output=True,
+            text=True,
+            timeout=timeout_sec,
+        )
+    except subprocess.TimeoutExpired as exc:
+        stdout_path.write_text(_output_text(exc.stdout), encoding="utf-8")
+        stderr_path.write_text(_output_text(exc.stderr), encoding="utf-8")
+        raise TaskValidationError(
+            f"task {task_id!r} {description} timed out after {timeout_sec}s; logs: {logs_dir}"
+        ) from exc
+    except OSError as exc:
+        stdout_path.write_text("", encoding="utf-8")
+        stderr_path.write_text(str(exc), encoding="utf-8")
+        raise TaskValidationError(f"task {task_id!r} {description} could not start; logs: {logs_dir}") from exc
+
+    stdout_path.write_text(result.stdout, encoding="utf-8")
+    stderr_path.write_text(result.stderr, encoding="utf-8")
+    return result
+
+
+def _output_text(value: str | bytes | None) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, bytes):
+        return value.decode(errors="replace")
+    return value
 
 
 def _workspace_root(results_path: Path) -> Path:
