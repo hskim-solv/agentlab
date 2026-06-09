@@ -2,13 +2,29 @@ import json
 import subprocess
 from pathlib import Path
 
+import pytest
+
 from agentlab.cli import main
 from agentlab.models import Agent, ExecutionConfig, Experiment, HarnessConfig, Task
-from agentlab.runner import run_experiment
+from agentlab.runner import TaskValidationError, run_experiment
 
 
 def make_repo(path: Path) -> None:
     subprocess.run(["git", "init", "-b", "main"], cwd=path, check=True, capture_output=True, text=True)
+    subprocess.run(
+        ["git", "config", "user.email", "agentlab@example.test"],
+        cwd=path,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    subprocess.run(
+        ["git", "config", "user.name", "Agent Lab"],
+        cwd=path,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
     (path / "solve.sh").write_text("printf changed > app.txt\n", encoding="utf-8")
     (path / "app.txt").write_text("base\n", encoding="utf-8")
     subprocess.run(["git", "add", "."], cwd=path, check=True, capture_output=True, text=True)
@@ -44,6 +60,62 @@ def test_run_experiment_writes_runs_jsonl(tmp_path: Path):
     assert len(runs) == 1
     assert runs[0]["success"] is True
     assert Path(runs[0]["diff_path"]).exists()
+
+
+def test_run_experiment_rejects_task_when_base_already_passes(tmp_path: Path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    make_repo(repo)
+    commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()
+    task = Task(
+        id="already-passing",
+        repo=str(repo),
+        base_commit=commit,
+        instruction="No-op.",
+        eval_command="grep base app.txt",
+        timeout_sec=60,
+    )
+    experiment = Experiment(
+        id="exp",
+        agents=[Agent(id="shell", adapter="shell", command="bash solve.sh")],
+        tasks=[],
+        configs={"baseline": HarnessConfig(id="baseline")},
+        execution=ExecutionConfig(repeats=1, timeout_sec=60),
+    )
+
+    with pytest.raises(TaskValidationError, match="already passes"):
+        run_experiment(experiment, {"already-passing": task}, tmp_path / "results")
+
+    assert not (tmp_path / "results" / "runs.jsonl").read_text(encoding="utf-8")
+
+
+def test_run_experiment_rejects_task_when_setup_fails(tmp_path: Path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    make_repo(repo)
+    commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()
+    task = Task(
+        id="broken-setup",
+        repo=str(repo),
+        base_commit=commit,
+        instruction="Change app.txt.",
+        eval_command="grep changed app.txt",
+        setup_command="printf setup-failed >&2; exit 9",
+        timeout_sec=60,
+    )
+    experiment = Experiment(
+        id="exp",
+        agents=[Agent(id="shell", adapter="shell", command="bash solve.sh")],
+        tasks=[],
+        configs={"baseline": HarnessConfig(id="baseline")},
+        execution=ExecutionConfig(repeats=1, timeout_sec=60),
+    )
+
+    with pytest.raises(TaskValidationError, match="setup_command failed"):
+        run_experiment(experiment, {"broken-setup": task}, tmp_path / "results")
+
+    stderr_log = tmp_path / "results" / "logs" / "_validation" / "broken-setup" / "setup" / "stderr.log"
+    assert stderr_log.read_text(encoding="utf-8") == "setup-failed"
 
 
 def test_cli_run_loads_experiment_and_tasks(tmp_path: Path, monkeypatch):

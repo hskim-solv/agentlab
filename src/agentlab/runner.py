@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
+import tempfile
 import time
 from pathlib import Path
 
@@ -12,17 +14,31 @@ from .models import Agent, Experiment, HarnessConfig, RunResult, Task
 from .workspace import prepare_workspace
 
 
+class TaskValidationError(RuntimeError):
+    pass
+
+
 def run_experiment(experiment: Experiment, tasks: dict[str, Task], results_dir: str | Path) -> Path:
     results_path = Path(results_dir)
     results_path.mkdir(parents=True, exist_ok=True)
     runs_path = results_path / "runs.jsonl"
+    workspace_root = _workspace_root(results_path)
 
     with runs_path.open("w", encoding="utf-8") as runs_file:
         for task in tasks.values():
+            _validate_task_base(task, results_path, workspace_root)
             for agent in experiment.agents:
                 for config in experiment.configs.values():
                     for repeat_index in range(experiment.execution.repeats):
-                        result = _run_one(experiment.id, task, agent, config, repeat_index, results_path)
+                        result = _run_one(
+                            experiment.id,
+                            task,
+                            agent,
+                            config,
+                            repeat_index,
+                            results_path,
+                            workspace_root,
+                        )
                         runs_file.write(json.dumps(result.to_json_dict(), sort_keys=True) + "\n")
 
     return results_path
@@ -35,11 +51,14 @@ def _run_one(
     config: HarnessConfig,
     repeat_index: int,
     results_path: Path,
+    workspace_root: Path,
 ) -> RunResult:
     run_id = f"{experiment_id}-{task.id}-{agent.id}-{config.id}-{repeat_index}"
-    workspace = prepare_workspace(task.repo, task.base_commit, results_path / "workspaces" / run_id)
-    logs_dir = results_path / "logs" / run_id
+    run_path_id = _path_id(run_id)
+    workspace = prepare_workspace(task.repo, task.base_commit, workspace_root / run_path_id)
+    logs_dir = results_path / "logs" / run_path_id
     logs_dir.mkdir(parents=True, exist_ok=True)
+    _run_setup(task, workspace, logs_dir / "setup", timeout_sec=task.timeout_sec)
     materialize_features(workspace, config)
 
     hook_events = []
@@ -92,3 +111,53 @@ def _run_one(
         diff_path=str(diff_path),
         hook_events=hook_events,
     )
+
+
+def _validate_task_base(task: Task, results_path: Path, workspace_root: Path) -> None:
+    logs_dir = results_path / "logs" / "_validation" / _path_id(task.id)
+    logs_dir.mkdir(parents=True, exist_ok=True)
+    workspace = prepare_workspace(
+        task.repo,
+        task.base_commit,
+        workspace_root / "_validation" / _path_id(task.id),
+    )
+    _run_setup(task, workspace, logs_dir / "setup", timeout_sec=task.timeout_sec)
+    result = subprocess.run(
+        ["bash", "-lc", task.eval_command],
+        cwd=workspace,
+        capture_output=True,
+        text=True,
+        timeout=task.timeout_sec,
+    )
+    (logs_dir / "base-eval-stdout.log").write_text(result.stdout, encoding="utf-8")
+    (logs_dir / "base-eval-stderr.log").write_text(result.stderr, encoding="utf-8")
+    if result.returncode == 0:
+        raise TaskValidationError(
+            f"task {task.id!r} is invalid: eval_command already passes at base_commit {task.base_commit}"
+        )
+
+
+def _run_setup(task: Task, workspace: Path, logs_dir: Path, timeout_sec: int) -> None:
+    if not task.setup_command:
+        return
+    logs_dir.mkdir(parents=True, exist_ok=True)
+    result = subprocess.run(
+        ["bash", "-lc", task.setup_command],
+        cwd=workspace,
+        capture_output=True,
+        text=True,
+        timeout=timeout_sec,
+    )
+    (logs_dir / "stdout.log").write_text(result.stdout, encoding="utf-8")
+    (logs_dir / "stderr.log").write_text(result.stderr, encoding="utf-8")
+    if result.returncode != 0:
+        raise TaskValidationError(f"task {task.id!r} setup_command failed with exit code {result.returncode}")
+
+
+def _workspace_root(results_path: Path) -> Path:
+    return Path(tempfile.gettempdir()) / "agentlab-workspaces" / _path_id(str(results_path.resolve()))
+
+
+def _path_id(value: str) -> str:
+    slug = re.sub(r"[^A-Za-z0-9_.-]+", "-", value).strip(".-")
+    return slug or "run"

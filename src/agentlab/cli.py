@@ -61,14 +61,17 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "run":
         from .config import load_experiment, load_task
         from .report import write_report
-        from .runner import run_experiment
+        from .runner import TaskValidationError, run_experiment
 
         experiment = load_experiment(args.experiment)
         task_map = {}
         for task_dir in experiment.tasks:
             task = load_task(Path(task_dir) / "task.yaml")
             task_map[task.id] = task
-        results_dir = run_experiment(experiment, task_map, Path("results") / experiment.id)
+        try:
+            results_dir = run_experiment(experiment, task_map, Path("results") / experiment.id)
+        except TaskValidationError as exc:
+            parser.error(str(exc))
         write_report(results_dir)
         return 0
 
