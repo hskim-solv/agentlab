@@ -25,8 +25,6 @@ class CodexCliAdapter:
             str(workspace),
             "--sandbox",
             "workspace-write",
-            "--ask-for-approval",
-            "never",
             "--ephemeral",
             "--json",
         ]

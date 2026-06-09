@@ -60,12 +60,11 @@ def test_codex_adapter_uses_exec_workspace_write_ephemeral_json(tmp_path: Path):
         str(tmp_path),
         "--sandbox",
         "workspace-write",
-        "--ask-for-approval",
-        "never",
         "--ephemeral",
         "--json",
         "Fix the issue.",
     ]
+    assert "--ask-for-approval" not in command
 
 
 def test_codex_adapter_includes_optional_model(tmp_path: Path):
