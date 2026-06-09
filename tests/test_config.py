@@ -114,6 +114,30 @@ configs:
         load_experiment(experiment_file)
 
 
+def test_load_experiment_rejects_malformed_skills_feature_value(tmp_path: Path):
+    experiment_file = tmp_path / "experiment.yaml"
+    experiment_file.write_text(
+        """
+experiment:
+  id: exp-local
+agents:
+  - id: shell
+    adapter: shell
+tasks:
+  include:
+    - tasks/auth-bug-001
+configs:
+  baseline:
+    skills:
+      unexpected: mapping
+""".strip(),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match=r"configs\.baseline\.skills"):
+        load_experiment(experiment_file)
+
+
 def test_load_experiment_rejects_malformed_agent_entry(tmp_path: Path):
     experiment_file = tmp_path / "experiment.yaml"
     experiment_file.write_text(
