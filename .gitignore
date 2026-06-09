@@ -2,6 +2,7 @@
 
 # Local agent/runtime state and logs
 .omx/
+.serena/
 
 # Python/editor caches for future implementation work
 __pycache__/
