@@ -29,3 +29,7 @@ python3 -m agentlab run examples/simple/experiments/ablation.yaml
 Results are written under `results/simple-ablation/`.
 
 The smoke test initializes the example repo and fills in `BASE_COMMIT` in a temporary copy before running.
+
+## Live Adapter Checks
+
+Codex CLI and Claude Code adapters are unit-tested by command construction. Credentialed live smoke checks are documented in `docs/superpowers/plans/live-adapter-smoke.md`.
