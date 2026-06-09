@@ -139,6 +139,8 @@ def test_run_hook_commands_records_events(tmp_path: Path):
     assert events[0].name == "hook-0"
     assert events[0].command == "printf hook-ok"
     assert events[0].exit_code == 0
+    assert Path(events[0].stdout_path).is_absolute()
+    assert Path(events[0].stderr_path).is_absolute()
     assert Path(events[0].stdout_path).read_text(encoding="utf-8") == "hook-ok"
     assert Path(events[0].stderr_path).read_text(encoding="utf-8") == ""
 

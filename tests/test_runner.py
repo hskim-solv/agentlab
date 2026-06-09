@@ -59,6 +59,7 @@ def test_run_experiment_writes_runs_jsonl(tmp_path: Path):
     runs = [json.loads(line) for line in (results_dir / "runs.jsonl").read_text(encoding="utf-8").splitlines()]
     assert len(runs) == 1
     assert runs[0]["success"] is True
+    assert Path(runs[0]["logs_dir"]).is_absolute()
     assert Path(runs[0]["diff_path"]).exists()
 
 

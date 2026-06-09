@@ -22,7 +22,7 @@ class TaskValidationError(RuntimeError):
 
 
 def run_experiment(experiment: Experiment, tasks: dict[str, Task], results_dir: str | Path) -> Path:
-    results_path = Path(results_dir)
+    results_path = Path(results_dir).resolve()
     results_path.mkdir(parents=True, exist_ok=True)
     runs_path = results_path / "runs.jsonl"
     workspace_root = _workspace_root(results_path)

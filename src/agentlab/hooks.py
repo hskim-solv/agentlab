@@ -11,8 +11,8 @@ def run_hook_commands(
     cwd: str | Path,
     logs_dir: str | Path,
 ) -> list[HookEvent]:
-    cwd_path = Path(cwd)
-    logs_path = Path(logs_dir)
+    cwd_path = Path(cwd).resolve()
+    logs_path = Path(logs_dir).resolve()
     logs_path.mkdir(parents=True, exist_ok=True)
     events: list[HookEvent] = []
 
