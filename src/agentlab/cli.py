@@ -3,6 +3,10 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
+import yaml
+
+from .matrix import generate_matrix
+
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="agentlab")
@@ -33,6 +37,22 @@ def main(argv: list[str] | None = None) -> int:
         Path("agentlab").mkdir(exist_ok=True)
         Path("agentlab/tasks").mkdir(exist_ok=True)
         Path("agentlab/experiments").mkdir(exist_ok=True)
+        return 0
+
+    if args.command == "matrix" and args.matrix_command == "generate":
+        features = [feature.strip() for feature in args.features.split(",")]
+        configs = generate_matrix(features)
+        output = {
+            "configs": {
+                config_id: {
+                    "rules": config.rules,
+                    "hooks": config.hooks,
+                    "skills": config.skills,
+                }
+                for config_id, config in configs.items()
+            }
+        }
+        Path(args.output).write_text(yaml.safe_dump(output, sort_keys=False), encoding="utf-8")
         return 0
 
     parser.error(f"command not wired yet: {args.command}")
