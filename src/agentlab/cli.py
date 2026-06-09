@@ -60,6 +60,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "run":
         from .config import load_experiment, load_task
+        from .report import write_report
         from .runner import run_experiment
 
         experiment = load_experiment(args.experiment)
@@ -67,7 +68,14 @@ def main(argv: list[str] | None = None) -> int:
         for task_dir in experiment.tasks:
             task = load_task(Path(task_dir) / "task.yaml")
             task_map[task.id] = task
-        run_experiment(experiment, task_map, Path("results") / experiment.id)
+        results_dir = run_experiment(experiment, task_map, Path("results") / experiment.id)
+        write_report(results_dir)
+        return 0
+
+    if args.command == "report":
+        from .report import write_report
+
+        write_report(args.results_dir)
         return 0
 
     parser.error(f"command not wired yet: {args.command}")
