@@ -22,13 +22,13 @@ The current design spec is in:
 The first example uses the shell adapter so it can run without external coding-agent credentials.
 
 ```bash
-pytest -q
-python3 -m agentlab run examples/simple/experiments/ablation.yaml
+PYTHONPATH=src pytest -q
+PYTHONPATH=src pytest tests/test_example_smoke.py -q
 ```
 
-Results are written under `results/simple-ablation/`.
+The smoke test copies `examples/simple`, initializes the copied repo, fills in `BASE_COMMIT`, runs `agentlab run`, and verifies `results/simple-ablation/report.md`.
 
-The smoke test initializes the example repo and fills in `BASE_COMMIT` in a temporary copy before running.
+If the package is not installed, prefix direct `python3 -m agentlab ...` commands with `PYTHONPATH=src`.
 
 ## Live Adapter Checks
 
