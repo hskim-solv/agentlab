@@ -1,6 +1,8 @@
 import subprocess
 from pathlib import Path
 
+import pytest
+
 from agentlab.features import materialize_features
 from agentlab.hooks import run_hook_commands
 from agentlab.models import HarnessConfig
@@ -56,6 +58,23 @@ def test_prepare_workspace_checks_out_base_commit(tmp_path: Path):
         subprocess.check_output(["git", "branch", "--show-current"], cwd=workspace, text=True).strip()
         == ""
     )
+
+
+def test_prepare_workspace_rejects_source_repo_as_workspace_without_deleting(tmp_path: Path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    make_repo(repo)
+    commit = subprocess.check_output(
+        ["git", "rev-parse", "HEAD"],
+        cwd=repo,
+        text=True,
+    ).strip()
+
+    with pytest.raises(ValueError, match="source repo"):
+        prepare_workspace(repo, commit, repo)
+
+    assert (repo / "app.txt").read_text(encoding="utf-8") == "base\n"
+    assert (repo / ".git").exists()
 
 
 def test_materialize_rules_writes_agents_md(tmp_path: Path):
