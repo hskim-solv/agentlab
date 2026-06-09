@@ -41,7 +41,10 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "matrix" and args.matrix_command == "generate":
         features = [feature.strip() for feature in args.features.split(",")]
-        configs = generate_matrix(features)
+        try:
+            configs = generate_matrix(features)
+        except ValueError as exc:
+            parser.error(str(exc))
         output = {
             "configs": {
                 config_id: {
