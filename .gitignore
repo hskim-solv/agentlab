@@ -1,0 +1,18 @@
+.DS_Store
+
+# Local agent/runtime state and logs
+.omx/
+
+# Python/editor caches for future implementation work
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.venv/
+venv/
+
+# Build outputs
+dist/
+build/
+*.egg-info/
