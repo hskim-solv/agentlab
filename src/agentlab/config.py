@@ -35,6 +35,12 @@ def _require_list(data: dict[str, Any], key: str, path: Path) -> list[Any]:
     return value
 
 
+def _expect_mapping(value: Any, path: Path, context: str) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise ValueError(f"{path} {context} must be a mapping")
+    return value
+
+
 def load_task(path: str | Path) -> Task:
     task_path = Path(path)
     data = _read_yaml(task_path)
@@ -50,7 +56,8 @@ def load_task(path: str | Path) -> Task:
     )
 
 
-def _load_agent(data: dict[str, Any], path: Path) -> Agent:
+def _load_agent(value: Any, path: Path, index: int) -> Agent:
+    data = _expect_mapping(value, path, f"agents[{index}]")
     return Agent(
         id=str(_require(data, "id", path)),
         adapter=str(_require(data, "adapter", path)),
@@ -60,36 +67,36 @@ def _load_agent(data: dict[str, Any], path: Path) -> Agent:
     )
 
 
-def _tuple_of_strings(value: Any) -> tuple[str, ...]:
-    if value in (None, False):
-        return ()
+def _load_feature_value(data: dict[str, Any], key: str, path: Path, config_id: str) -> tuple[bool, tuple[str, ...]]:
+    if key not in data:
+        return False, ()
+
+    value = data[key]
+    context = f"configs.{config_id}.{key}"
+    if isinstance(value, bool):
+        return value, ()
     if isinstance(value, str):
-        return (value,)
+        return True, (value,)
     if isinstance(value, list):
-        return tuple(str(item) for item in value)
-    return ()
+        if not all(isinstance(item, str) for item in value):
+            raise ValueError(f"{path} {context} must be bool, string, or list of strings")
+        return bool(value), tuple(value)
+    raise ValueError(f"{path} {context} must be bool, string, or list of strings")
 
 
-def _enabled(value: Any) -> bool:
-    if value in (None, False):
-        return False
-    if isinstance(value, list):
-        return bool(value)
-    return bool(value)
-
-
-def _load_harness_config(config_id: str, data: dict[str, Any]) -> HarnessConfig:
-    rules_value = data.get("rules", False)
-    hooks_value = data.get("hooks", False)
-    skills_value = data.get("skills", False)
+def _load_harness_config(config_id: str, value: Any, path: Path) -> HarnessConfig:
+    data = _expect_mapping(value, path, f"configs.{config_id}")
+    rules, rule_files = _load_feature_value(data, "rules", path, config_id)
+    hooks, hook_commands = _load_feature_value(data, "hooks", path, config_id)
+    skills, skill_dirs = _load_feature_value(data, "skills", path, config_id)
     return HarnessConfig(
         id=config_id,
-        rules=_enabled(rules_value),
-        hooks=_enabled(hooks_value),
-        skills=_enabled(skills_value),
-        rule_files=_tuple_of_strings(rules_value),
-        hook_commands=_tuple_of_strings(hooks_value),
-        skill_dirs=_tuple_of_strings(skills_value),
+        rules=rules,
+        hooks=hooks,
+        skills=skills,
+        rule_files=rule_files,
+        hook_commands=hook_commands,
+        skill_dirs=skill_dirs,
     )
 
 
@@ -106,10 +113,10 @@ def load_experiment(path: str | Path) -> Experiment:
 
     return Experiment(
         id=str(_require(experiment_data, "id", experiment_path)),
-        agents=[_load_agent(dict(agent), experiment_path) for agent in agents_data],
+        agents=[_load_agent(agent, experiment_path, index) for index, agent in enumerate(agents_data)],
         tasks=[str(task) for task in _require_list(tasks_data, "include", experiment_path)],
         configs={
-            config_id: _load_harness_config(config_id, dict(config_data))
+            config_id: _load_harness_config(str(config_id), config_data, experiment_path)
             for config_id, config_data in configs_data.items()
         },
         execution=ExecutionConfig(
