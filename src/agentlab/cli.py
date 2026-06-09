@@ -1,0 +1,39 @@
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="agentlab")
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    subparsers.add_parser("init")
+
+    matrix_parser = subparsers.add_parser("matrix")
+    matrix_subparsers = matrix_parser.add_subparsers(dest="matrix_command", required=True)
+    matrix_generate = matrix_subparsers.add_parser("generate")
+    matrix_generate.add_argument("--features", required=True)
+    matrix_generate.add_argument("--output", required=True)
+
+    run_parser = subparsers.add_parser("run")
+    run_parser.add_argument("experiment")
+
+    report_parser = subparsers.add_parser("report")
+    report_parser.add_argument("results_dir")
+
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+
+    if args.command == "init":
+        Path("agentlab").mkdir(exist_ok=True)
+        Path("agentlab/tasks").mkdir(exist_ok=True)
+        Path("agentlab/experiments").mkdir(exist_ok=True)
+        return 0
+
+    parser.error(f"command not wired yet: {args.command}")
+    return 2
