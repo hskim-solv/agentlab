@@ -17,3 +17,6 @@ venv/
 dist/
 build/
 *.egg-info/
+
+# Local experiment outputs
+results/

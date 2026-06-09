@@ -2,7 +2,7 @@
 
 Local-first ablation lab for evaluating coding-agent harness configuration on private repo tasks.
 
-`agentlab` is currently in design review. The intended MVP is a CLI that compares how rules, hooks, and later skills affect Codex CLI and Claude Code outcomes on a user's own repository and task set.
+`agentlab` is an MVP CLI that compares how rules, hooks, and later skills affect shell/Codex/Claude Code outcomes on a user's own repository and task set.
 
 ## Current Scope
 
@@ -17,4 +17,15 @@ The current design spec is in:
 
 - `docs/superpowers/specs/2026-06-09-agentlab-design.md`
 
-No implementation code has been added yet.
+## Local Smoke Example
+
+The first example uses the shell adapter so it can run without external coding-agent credentials.
+
+```bash
+pytest -q
+python3 -m agentlab run examples/simple/experiments/ablation.yaml
+```
+
+Results are written under `results/simple-ablation/`.
+
+The smoke test initializes the example repo and fills in `BASE_COMMIT` in a temporary copy before running.

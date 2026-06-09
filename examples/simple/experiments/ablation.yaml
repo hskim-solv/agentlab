@@ -1,0 +1,16 @@
+experiment:
+  id: simple-ablation
+agents:
+  - id: shell
+    adapter: shell
+    command: bash solve.sh
+tasks:
+  include:
+    - examples/simple/tasks/change-file
+configs:
+  baseline:
+    rules: false
+    hooks: false
+execution:
+  repeats: 1
+  timeout_sec: 60

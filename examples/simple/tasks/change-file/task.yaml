@@ -1,0 +1,9 @@
+id: change-file
+repo: examples/simple/repo
+base_commit: BASE_COMMIT
+instruction: Change app.txt so it contains the word changed.
+eval_command: grep changed app.txt
+timeout_sec: 60
+metadata:
+  task_type: smoke
+  language: text
