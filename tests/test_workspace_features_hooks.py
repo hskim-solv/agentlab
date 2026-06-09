@@ -77,6 +77,23 @@ def test_prepare_workspace_rejects_source_repo_as_workspace_without_deleting(tmp
     assert (repo / ".git").exists()
 
 
+def test_prepare_workspace_rejects_workspace_inside_source_repo_without_creating_runs(tmp_path: Path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    make_repo(repo)
+    commit = subprocess.check_output(
+        ["git", "rev-parse", "HEAD"],
+        cwd=repo,
+        text=True,
+    ).strip()
+
+    with pytest.raises(ValueError, match="inside the source repo"):
+        prepare_workspace(repo, commit, repo / "runs" / "one")
+
+    assert not (repo / "runs").exists()
+    assert subprocess.check_output(["git", "status", "--short"], cwd=repo, text=True) == ""
+
+
 def test_materialize_rules_writes_agents_md(tmp_path: Path):
     rules = tmp_path / "rules.md"
     rules.write_text("Run focused tests before finishing.\n", encoding="utf-8")

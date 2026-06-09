@@ -41,6 +41,9 @@ def _reject_unsafe_workspace(repo_path: Path, workspace_path: Path) -> None:
     if _is_relative_to(repo_path, workspace_path):
         raise ValueError("workspace must not be an ancestor of the source repo")
 
+    if _is_relative_to(workspace_path, repo_path):
+        raise ValueError("workspace must not be inside the source repo")
+
     if workspace_path.parent == workspace_path:
         raise ValueError("workspace must not be the filesystem root")
 
