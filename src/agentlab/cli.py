@@ -58,5 +58,17 @@ def main(argv: list[str] | None = None) -> int:
         Path(args.output).write_text(yaml.safe_dump(output, sort_keys=False), encoding="utf-8")
         return 0
 
+    if args.command == "run":
+        from .config import load_experiment, load_task
+        from .runner import run_experiment
+
+        experiment = load_experiment(args.experiment)
+        task_map = {}
+        for task_dir in experiment.tasks:
+            task = load_task(Path(task_dir) / "task.yaml")
+            task_map[task.id] = task
+        run_experiment(experiment, task_map, Path("results") / experiment.id)
+        return 0
+
     parser.error(f"command not wired yet: {args.command}")
     return 2
