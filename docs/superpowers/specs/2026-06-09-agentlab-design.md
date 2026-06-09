@@ -43,10 +43,10 @@ The first useful MVP should include:
 - local task directory format
 - local runner
 - shell adapter for runner smoke tests
-- Codex CLI adapter as the first real product adapter
+- Codex CLI and Claude Code adapters as the first real product adapters
 - rules feature materialization
 - hooks feature materialization and hook result capture
-- skills feature only if Codex materialization is concrete and testable
+- skills feature only if adapter-specific materialization is concrete and testable
 - config matrix generation
 - deterministic evaluation command
 - repeated runs
@@ -71,7 +71,7 @@ These are explicitly out of MVP:
 
 ## 4. Differentiation
 
-`agentlab` should not compete as another fixed public benchmark. Its wedge is private decision support.
+`agentlab` should not compete as another fixed public benchmark. Its wedge is private decision support across the coding agents teams already use.
 
 Existing tools and research validate parts of the thesis:
 
@@ -88,6 +88,7 @@ The product should differentiate by combining:
 - private repo/task set
 - local-first execution
 - vendor-specific config materialization
+- Codex CLI and Claude Code as first-class early adapters
 - feature-level ablation
 - deterministic scoring first
 - keep/revise/remove recommendations
@@ -146,8 +147,15 @@ Initial adapters:
 
 - `shell`: smoke tests and examples
 - `codex_cli`: first real adapter
+- `claude_code`: second real adapter, included in MVP scope
 
 The shell adapter is not enough to prove product value. It only proves runner mechanics.
+
+Codex CLI and Claude Code should run the same task/config matrix where possible. The report should separate:
+
+- harness-feature effect within one adapter
+- adapter effect under the same logical harness config
+- cases where feature materialization is not equivalent across adapters
 
 ### HarnessConfig
 
@@ -166,8 +174,8 @@ Vendor-specific implementation of a logical feature.
 Examples:
 
 - rules -> `AGENTS.md` or equivalent
-- hooks -> Codex hook config/scripts
-- skills -> Codex skill directories or references
+- hooks -> Codex or Claude Code hook config/scripts
+- skills -> Codex or Claude Code skill directories/references, if supported safely
 
 This abstraction exists because rules, hooks, and skills are not portable across agent vendors.
 
@@ -314,11 +322,11 @@ Users may not have good tasks. The MVP should make manual task creation small an
 
 ### Shell Adapter Overvalidation
 
-A shell-only MVP may prove the runner but not the product. A real Codex adapter is needed before claiming product-market signal.
+A shell-only MVP may prove the runner but not the product. Codex CLI and Claude Code adapters are needed before claiming product-market signal.
 
 ### Vendor-Specific Complexity
 
-Rules, hooks, and skills do not mean the same thing across agents. The MVP should be Codex-first but keep logical abstractions vendor-neutral.
+Rules, hooks, and skills do not mean the same thing across agents. The MVP should include Codex CLI and Claude Code, but keep logical abstractions vendor-neutral and report materialization gaps instead of pretending exact parity.
 
 ### Flaky or Invalid Tasks
 
@@ -335,7 +343,9 @@ Harbor, Inspect, HarnessBench-style projects, or coding-agent vendors could abso
 ## 12. Open Questions
 
 - What exact Codex CLI invocation and config override surface should the first real adapter use?
-- Should skills be included in MVP if Codex skill materialization requires global user config?
+- What exact Claude Code invocation and config override surface should the second real adapter use?
+- Which rule file should be canonical when comparing adapters: shared `AGENTS.md`, adapter-native files, or both?
+- Should skills be included in MVP if adapter-specific skill materialization requires global user config?
 - Should default workspaces be retained for failed runs?
 - What minimum task count should unlock non-inconclusive recommendations?
 - Should hook-caused file modifications be attributed separately from agent edits in MVP?
@@ -358,6 +368,7 @@ With:
 - local runner
 - shell adapter
 - Codex CLI adapter
+- Claude Code adapter
 - rules and hooks materializers
 - optional skills only if materialization is low-risk
 - deterministic eval command
