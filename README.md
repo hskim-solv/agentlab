@@ -30,6 +30,16 @@ The smoke test copies `examples/simple`, initializes the copied repo, fills in `
 
 If the package is not installed, prefix direct `python3 -m agentlab ...` commands with `PYTHONPATH=src`.
 
+## Tests Pass vs. Requirement Met
+
+A task can add an optional `acceptance_command` next to `eval_command`. Keep its tests outside the agent's repo so the agent cannot read or edit them. The report then shows both the eval pass rate and the requirement rate, and lists runs where tests passed but the requirement was missed.
+
+`examples/spec-gap` reproduces this case with two scripted agents. See `docs/experiments/2026-12-19-spec-gap.md`.
+
+```bash
+bash examples/spec-gap/repro.sh "$PWD" /tmp/spec-gap-run
+```
+
 ## Live Adapter Checks
 
 Codex CLI and Claude Code adapters are unit-tested by command construction. Credentialed live smoke checks are documented in `docs/superpowers/plans/live-adapter-smoke.md`.

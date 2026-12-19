@@ -1,0 +1,13 @@
+id: discount
+repo: examples/spec-gap/repo
+base_commit: BASE_COMMIT
+instruction: >-
+  Implement apply_discount(price, percent) in pricing.py.
+  Return the discounted price rounded to 2 decimal places (cents).
+  Raise ValueError when percent is below 0 or above 100.
+eval_command: PYTHONPATH=. python3 -m pytest -q -p no:cacheprovider tests/test_visible.py
+acceptance_command: PYTHONPATH=. python3 -m pytest -q -p no:cacheprovider ACCEPTANCE_DIR
+timeout_sec: 60
+metadata:
+  task_type: spec-gap
+  language: python

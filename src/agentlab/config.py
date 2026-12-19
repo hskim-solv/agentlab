@@ -52,6 +52,7 @@ def load_task(path: str | Path) -> Task:
         eval_command=str(_require(data, "eval_command", task_path)),
         timeout_sec=int(_require(data, "timeout_sec", task_path)),
         setup_command=data.get("setup_command"),
+        acceptance_command=data.get("acceptance_command"),
         metadata=dict(data.get("metadata") or {}),
     )
 

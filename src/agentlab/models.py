@@ -13,6 +13,7 @@ class Task:
     eval_command: str
     timeout_sec: int
     setup_command: str | None = None
+    acceptance_command: str | None = None
     metadata: dict[str, Any] = field(default_factory=dict)
 
 
@@ -79,6 +80,8 @@ class RunResult:
     tokens_input: int | None = None
     tokens_output: int | None = None
     estimated_cost_usd: float | None = None
+    acceptance_exit_code: int | None = None
+    requirement_met: bool | None = None
 
     def to_json_dict(self) -> dict[str, Any]:
         return {
@@ -98,4 +101,6 @@ class RunResult:
             "tokens_input": self.tokens_input,
             "tokens_output": self.tokens_output,
             "estimated_cost_usd": self.estimated_cost_usd,
+            "acceptance_exit_code": self.acceptance_exit_code,
+            "requirement_met": self.requirement_met,
         }

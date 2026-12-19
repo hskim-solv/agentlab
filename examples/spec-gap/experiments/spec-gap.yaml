@@ -1,0 +1,19 @@
+experiment:
+  id: spec-gap
+agents:
+  - id: partial
+    adapter: shell
+    command: bash solvers/partial.sh
+  - id: complete
+    adapter: shell
+    command: bash solvers/complete.sh
+tasks:
+  include:
+    - examples/spec-gap/tasks/discount
+configs:
+  baseline:
+    rules: false
+    hooks: false
+execution:
+  repeats: 3
+  timeout_sec: 60

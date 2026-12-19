@@ -99,6 +99,20 @@ def _run_one(
     diff = subprocess.run(["git", "diff", "--binary"], cwd=workspace, capture_output=True, text=True)
     diff_path.write_text(diff.stdout, encoding="utf-8")
 
+    acceptance_exit_code = None
+    if task.acceptance_command:
+        # Runs after the diff is captured so acceptance artifacts never leak into the recorded change.
+        acceptance_result = subprocess.run(
+            ["bash", "-lc", task.acceptance_command],
+            cwd=workspace,
+            capture_output=True,
+            text=True,
+            timeout=task.timeout_sec,
+        )
+        (logs_dir / "acceptance-stdout.log").write_text(acceptance_result.stdout, encoding="utf-8")
+        (logs_dir / "acceptance-stderr.log").write_text(acceptance_result.stderr, encoding="utf-8")
+        acceptance_exit_code = acceptance_result.returncode
+
     return RunResult(
         run_id=run_id,
         task_id=task.id,
@@ -113,6 +127,8 @@ def _run_one(
         logs_dir=str(logs_dir),
         diff_path=str(diff_path),
         hook_events=hook_events,
+        acceptance_exit_code=acceptance_exit_code,
+        requirement_met=None if acceptance_exit_code is None else acceptance_exit_code == 0,
     )
 
 
@@ -144,6 +160,26 @@ def _validate_task_base(task: Task, results_path: Path, workspace_root: Path) ->
             f"task {task.id!r} is invalid: eval_command could not run at base_commit {task.base_commit} "
             f"(exit code {result.returncode})"
         )
+    if task.acceptance_command:
+        acceptance = _run_logged_shell(
+            command=task.acceptance_command,
+            workspace=workspace,
+            logs_dir=logs_dir,
+            stdout_name="base-acceptance-stdout.log",
+            stderr_name="base-acceptance-stderr.log",
+            timeout_sec=task.timeout_sec,
+            task_id=task.id,
+            description="base acceptance_command",
+        )
+        if acceptance.returncode == 0:
+            raise TaskValidationError(
+                f"task {task.id!r} is invalid: acceptance_command already passes at base_commit {task.base_commit}"
+            )
+        if acceptance.returncode in _COMMAND_NOT_RUN_EXIT_CODES:
+            raise TaskValidationError(
+                f"task {task.id!r} is invalid: acceptance_command could not run at base_commit "
+                f"{task.base_commit} (exit code {acceptance.returncode})"
+            )
 
 
 def _run_setup(task: Task, workspace: Path, logs_dir: Path, timeout_sec: int) -> None:
