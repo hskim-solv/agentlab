@@ -329,3 +329,26 @@ def test_check_rejects_changed_summary_types(tmp_path, value, capsys):
         main(["report", str(tmp_path), "--check"])
     assert exc.value.code == 2
     assert "summary.json" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("key", ["total_runs", "configs"])
+def test_check_rejects_duplicate_summary_keys(tmp_path, key, capsys):
+    (tmp_path / "runs.jsonl").write_text(
+        '{"config_id":"c","success":true,"latency_sec":1}\n', encoding="utf-8"
+    )
+    write_report(tmp_path)
+    path = tmp_path / "summary.json"
+    saved = path.read_text(encoding="utf-8")
+    if key == "configs":
+        # A duplicated nested key must be detected even when values agree.
+        target = json.loads(saved)["configs"]["c"]
+        bad = saved.replace('"configs": {', '"configs": {"c": ' + json.dumps(target) + ',', 1)
+    else:
+        bad = '{"total_runs": 99,' + saved[1:]
+    assert bad != saved and json.loads(bad) == json.loads(saved)
+    path.write_text(bad, encoding="utf-8")
+    with pytest.raises(SystemExit) as exc:
+        main(["report", str(tmp_path), "--check"])
+    assert exc.value.code == 2
+    assert "duplicate key in summary.json" in capsys.readouterr().err
+    assert path.read_text(encoding="utf-8") == bad

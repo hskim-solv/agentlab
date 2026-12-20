@@ -21,6 +21,16 @@ def _output_version(path: Path) -> tuple[int, int, int, int, int]:
     return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
 
 
+def _unique_summary_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    # A last-value-wins decoder can hide conflicting results at any depth.
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate key in summary.json")
+        result[key] = value
+    return result
+
+
 def check_report(results_dir: str | Path, *, reviews: str | Path | None = None) -> None:
     """Check both outputs against one input snapshot without rewriting either."""
     directory = Path(results_dir)
@@ -28,7 +38,7 @@ def check_report(results_dir: str | Path, *, reviews: str | Path | None = None) 
     summary, markdown = directory / "summary.json", directory / "report.md"
     versions = {path: _output_version(path) for path in (summary, markdown)}
     # Python equality conflates true, 1 and 1.0. Ignore formatting, not JSON types.
-    saved = json.loads(summary.read_bytes())
+    saved = json.loads(summary.read_bytes(), object_pairs_hook=_unique_summary_keys)
     if json.dumps(saved, sort_keys=True) != json.dumps(expected, sort_keys=True):
         raise ValueError("summary.json does not match the report inputs")
     if markdown.read_text(encoding="utf-8") != _render_markdown(expected):
