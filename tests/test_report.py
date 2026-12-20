@@ -390,3 +390,43 @@ def test_nonfinite_latency_preserves_published_pair(tmp_path, values):
         write_report(tmp_path)
     for p, data in previous.items():
         assert p.read_bytes() == data
+
+
+@pytest.mark.parametrize(
+    "values,success",
+    [
+        (["NaN"], True),
+        (["Infinity"], True),
+        (["-Infinity"], True),
+        (["1e999", "null"], True),
+        (["NaN"], False),
+        (["1e308", "1e308"], True),
+        (["9" * 400], True),
+    ],
+)
+def test_cost_guard_rejects_nonfinite_values_before_publication(tmp_path, values, success):
+    path = tmp_path / "runs.jsonl"
+    row = '{"config_id":"c","latency_sec":1,"success":%s,"estimated_cost_usd":%s}\n'
+    path.write_text(row % ("true", "1.25"), encoding="utf-8")
+    write_report(tmp_path)
+    previous = {p: p.read_bytes() for p in (tmp_path / "summary.json", tmp_path / "report.md")}
+    path.write_text("".join(row % (json.dumps(success), value) for value in values), encoding="utf-8")
+    with pytest.raises(ValueError, match="finite cost"):
+        write_report(tmp_path)
+    for p, data in previous.items():
+        assert p.read_bytes() == data
+
+
+@pytest.mark.parametrize(
+    "costs,successes,expected",
+    [([0.25, 0.75], [True, False], 1.0), ([None, 1], [True, True], None), ([0], [False], None)],
+)
+def test_cost_guard_keeps_valid_cost_of_pass(tmp_path, costs, successes, expected):
+    rows = [
+        dict(config_id="c", latency_sec=1, success=ok, estimated_cost_usd=cost)
+        for cost, ok in zip(costs, successes)
+    ]
+    (tmp_path / "runs.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+    write_report(tmp_path)
+    data = json.loads((tmp_path / "summary.json").read_bytes())
+    assert data["configs"]["c"]["cost_of_pass"] == expected
