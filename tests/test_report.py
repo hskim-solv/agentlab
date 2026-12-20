@@ -1,5 +1,6 @@
 import hashlib
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -280,3 +281,34 @@ def test_check_detects_input_drift_during_read(tmp_path, monkeypatch, capsys, ch
     assert error.value.code == 2
     assert "changed during" in capsys.readouterr().err
     assert target.read_bytes() == original + b"\n"
+
+
+@pytest.mark.parametrize("filename", ["summary.json", "report.md"])
+def test_check_rejects_replaced_output(tmp_path, monkeypatch, capsys, filename):
+    runs = tmp_path / "runs.jsonl"
+    runs.write_bytes(b'{"run_id":"r","config_id":"c","success":true,"latency_sec":1}\n')
+    write_report(tmp_path)
+    output = tmp_path / filename
+    new_copy = tmp_path / "replacement"
+    # Same byte count and timestamps, different contents and file identity.
+    original = output.stat()
+    replacement = b"!" * original.st_size
+    new_copy.write_bytes(replacement)
+    os.utime(new_copy, ns=(original.st_atime_ns, original.st_mtime_ns))
+    read_bytes = Path.read_bytes
+    reads = 0
+
+    def concurrent_publish(path):
+        nonlocal reads
+        if path == runs:
+            reads += 1
+            if reads == 2:
+                new_copy.replace(output)
+        return read_bytes(path)
+
+    monkeypatch.setattr(Path, "read_bytes", concurrent_publish)
+    with pytest.raises(SystemExit) as error:
+        main(["report", str(tmp_path), "--check"])
+    assert error.value.code == 2
+    assert filename + " changed during" in capsys.readouterr().err
+    assert output.read_bytes() == replacement

@@ -16,13 +16,20 @@ def write_report(results_dir: str | Path, *, reviews: str | Path | None = None) 
     _publish_report(directory, _build_summary(directory, reviews))
 
 
+def _output_version(path: Path) -> tuple[int, int, int, int, int]:
+    info = path.stat()
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
 def check_report(results_dir: str | Path, *, reviews: str | Path | None = None) -> None:
     """Check both outputs against one input snapshot without rewriting either."""
     directory = Path(results_dir)
     expected = _build_summary(directory, reviews)
-    if json.loads((directory / "summary.json").read_bytes()) != expected:
+    summary, markdown = directory / "summary.json", directory / "report.md"
+    versions = {path: _output_version(path) for path in (summary, markdown)}
+    if json.loads(summary.read_bytes()) != expected:
         raise ValueError("summary.json does not match the report inputs")
-    if (directory / "report.md").read_text(encoding="utf-8") != _render_markdown(expected):
+    if markdown.read_text(encoding="utf-8") != _render_markdown(expected):
         raise ValueError("report.md does not match the report inputs")
     # A writer can advance the inputs while we read the pair. This is not a lock.
     sources = [(directory / "runs.jsonl", expected["runs_sha256"])]
@@ -31,6 +38,9 @@ def check_report(results_dir: str | Path, *, reviews: str | Path | None = None) 
     for source, digest in sources:
         if hashlib.sha256(source.read_bytes()).hexdigest() != digest:
             raise ValueError(f"{source.name} changed during report verification")
+    for path, version in versions.items():
+        if _output_version(path) != version:
+            raise ValueError(f"{path.name} changed during report verification")
 
 
 def _build_summary(results_path: Path, reviews: str | Path | None) -> dict[str, Any]:
