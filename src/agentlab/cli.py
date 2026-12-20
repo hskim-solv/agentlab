@@ -25,6 +25,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     report_parser = subparsers.add_parser("report")
     report_parser.add_argument("results_dir")
+    report_parser.add_argument("--check", action="store_true", help="verify saved reports without rewriting them")
     report_parser.add_argument("--reviews", type=Path, help="JSON review log bound to this runs.jsonl snapshot")
 
     return parser
@@ -77,10 +78,11 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "report":
-        from .report import write_report
+        from .report import check_report, write_report
 
         try:
-            write_report(args.results_dir, reviews=args.reviews)
+            action = check_report if args.check else write_report
+            action(args.results_dir, reviews=args.reviews)
         except (OSError, ValueError) as exc:
             parser.error(str(exc))
         return 0

@@ -12,7 +12,21 @@ from .models import COMMAND_NOT_RUN_EXIT_CODES
 
 
 def write_report(results_dir: str | Path, *, reviews: str | Path | None = None) -> None:
-    results_path = Path(results_dir)
+    directory = Path(results_dir)
+    _publish_report(directory, _build_summary(directory, reviews))
+
+
+def check_report(results_dir: str | Path, *, reviews: str | Path | None = None) -> None:
+    """Check both outputs against one input snapshot without rewriting either."""
+    directory = Path(results_dir)
+    expected = _build_summary(directory, reviews)
+    if json.loads((directory / "summary.json").read_bytes()) != expected:
+        raise ValueError("summary.json does not match the report inputs")
+    if (directory / "report.md").read_text(encoding="utf-8") != _render_markdown(expected):
+        raise ValueError("report.md does not match the report inputs")
+
+
+def _build_summary(results_path: Path, reviews: str | Path | None) -> dict[str, Any]:
     raw = (results_path / "runs.jsonl").read_bytes()
     runs = [json.loads(line) for line in raw.splitlines() if line.strip()]
     summary = _summarize(runs)
@@ -25,7 +39,7 @@ def write_report(results_dir: str | Path, *, reviews: str | Path | None = None) 
         review_bytes = Path(reviews).read_bytes()
         summary["reviews"] = _parse_reviews(review_bytes, raw, runs)
         summary["reviews_sha256"] = hashlib.sha256(review_bytes).hexdigest()
-    _publish_report(results_path, summary)
+    return summary
 
 
 def _publish_report(directory: Path, summary: dict[str, Any]) -> None:

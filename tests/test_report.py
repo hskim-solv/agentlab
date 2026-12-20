@@ -215,3 +215,42 @@ def test_report_pair_recovers_from_markdown_failure(tmp_path, monkeypatch, exist
     write_report(tmp_path)
     digest = hashlib.sha256(runs.read_bytes()).hexdigest()
     assert all(digest in p.read_text(encoding="utf-8") for p in outputs)
+
+
+@pytest.mark.parametrize("mismatch", ["runs", "reviews", "corrupt", "missing", "current"])
+def test_check_saved_pair(tmp_path, mismatch, capsys):
+    raw = b'{"run_id":"r","config_id":"c","success":true,"latency_sec":1}\n'
+    runs = tmp_path / "runs.jsonl"
+    md = tmp_path / "report.md"
+    summary = tmp_path / "summary.json"
+    runs.write_bytes(raw)
+    write_report(tmp_path)
+    previous = md.read_bytes()
+    args = ["report", str(tmp_path), "--check"]
+    if mismatch == "runs":
+        runs.write_bytes(raw + b"\n")
+        write_report(tmp_path)
+        md.write_bytes(previous)
+    elif mismatch == "reviews":
+        ledger = tmp_path / "reviews.json"
+        ledger.write_text(json.dumps({"runs_sha256": hashlib.sha256(raw).hexdigest(), "events": []}))
+        write_report(tmp_path, reviews=ledger)
+        args.extend(["--reviews", str(ledger)])
+        md.write_bytes(previous)
+    elif mismatch == "corrupt":
+        summary.write_text("{}")
+    elif mismatch == "missing":
+        md.unlink()
+
+    def snapshot():
+        return {p.name: p.read_bytes() for p in tmp_path.iterdir()}
+
+    before = snapshot()
+    if mismatch == "current":
+        assert main(args) == 0
+    else:
+        with pytest.raises(SystemExit) as exc:
+            main(args)
+        assert exc.value.code == 2
+        assert ("summary.json" if mismatch == "corrupt" else "report.md") in capsys.readouterr().err
+    assert snapshot() == before
