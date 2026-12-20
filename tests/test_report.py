@@ -109,3 +109,40 @@ def test_reviews_distinguish_empty_from_missing_and_reject_bad_links(tmp_path: P
     ledger.write_text(json.dumps(ambiguous), encoding="utf-8")
     with pytest.raises(ValueError, match="unique"):
         write_report(tmp_path, reviews=ledger)
+
+
+@pytest.mark.parametrize("bad_id", [None, "", " \t", 0, [], " r", "r "])
+def test_run_identity_rejects_invalid_explicit_id(tmp_path, bad_id):
+    row = {"config_id": "base", "success": True, "latency_sec": 1, "run_id": bad_id}
+    (tmp_path / "runs.jsonl").write_text(json.dumps(row), encoding="utf-8")
+    with pytest.raises(ValueError, match="run_id"):
+        write_report(tmp_path)
+    assert not (tmp_path / "summary.json").exists()
+
+
+@pytest.mark.parametrize("missing_first", [True, False])
+def test_run_identity_cannot_mix_legacy_and_identified_rows(tmp_path, missing_first):
+    legacy = {"config_id": "base", "success": True, "latency_sec": 1}
+    rows = [legacy, dict(legacy, run_id="r")]
+    if not missing_first:
+        rows.reverse()
+    (tmp_path / "runs.jsonl").write_text("\n".join(map(json.dumps, rows)), encoding="utf-8")
+    with pytest.raises(ValueError, match="run_id"):
+        write_report(tmp_path)
+
+
+def test_run_identity_failed_refresh_keeps_previous_input_digest(tmp_path):
+    runs = tmp_path / "runs.jsonl"
+    row = {"config_id": "base", "success": True, "latency_sec": 1, "run_id": "r"}
+    runs.write_text(json.dumps(row) + "\n", encoding="utf-8")
+    write_report(tmp_path)
+    digest = hashlib.sha256(runs.read_bytes()).hexdigest()
+    outputs = [tmp_path / "summary.json", tmp_path / "report.md"]
+    previous = [path.read_bytes() for path in outputs]
+    runs.write_bytes(runs.read_bytes() * 2)
+    with pytest.raises(ValueError, match="duplicate run_id"):
+        write_report(tmp_path)
+    assert [path.read_bytes() for path in outputs] == previous
+    assert digest != hashlib.sha256(runs.read_bytes()).hexdigest()
+    assert json.loads(previous[0])["runs_sha256"] == digest
+    assert digest in previous[1].decode()

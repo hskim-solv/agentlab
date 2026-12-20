@@ -14,6 +14,7 @@ def write_report(results_dir: str | Path, *, reviews: str | Path | None = None) 
     raw = (results_path / "runs.jsonl").read_bytes()
     runs = [json.loads(line) for line in raw.splitlines() if line.strip()]
     summary = _summarize(runs)
+    summary["runs_sha256"] = hashlib.sha256(raw).hexdigest()
     # Review decisions annotate a particular snapshot. They never change its verdicts.
     summary["reviews"] = _read_reviews(Path(reviews), raw, runs) if reviews is not None else None
     (results_path / "summary.json").write_text(
@@ -95,8 +96,10 @@ def _summarize(runs: list[dict[str, Any]]) -> dict[str, Any]:
             raise ValueError(f"run {index} needs a boolean success value")
         if run.get("requirement_met") is not None and not isinstance(run["requirement_met"], bool):
             raise ValueError(f"run {index} needs a boolean or null requirement_met value")
-        run_id = run.get("run_id")
-        if isinstance(run_id, str) and run_id.strip():
+        if "run_id" in run:
+            run_id = run["run_id"]
+            if not isinstance(run_id, str) or not run_id or run_id.strip() != run_id:
+                raise ValueError(f"run {index} needs a nonempty run_id without surrounding whitespace")
             if run_id in seen_ids:
                 raise ValueError(f"duplicate run_id at row {index}: expected unique identifiers")
             seen_ids.add(run_id)
@@ -109,6 +112,10 @@ def _summarize(runs: list[dict[str, Any]]) -> dict[str, Any]:
         normalized.append(run)
         by_config[str(run["config_id"])].append(run)
         by_agent_config[f"{run.get('agent_id', '?')}/{run['config_id']}"].append(run)
+
+    # Legacy logs omit IDs altogether. Mixing formats would bypass replay checks.
+    if seen_ids and len(seen_ids) != len(runs):
+        raise ValueError("run_id must be present on every row or omitted throughout a legacy log")
 
     return {
         "configs": {config_id: _group_stats(group) for config_id, group in by_config.items()},
@@ -125,7 +132,11 @@ def _requirement_rate(stats: dict[str, Any]) -> str:
 
 
 def _render_markdown(summary: dict[str, Any]) -> str:
-    lines = ["# agentlab Report", "", "## Summary", ""]
+    lines = [
+        "# agentlab Report", "",
+        f"Source `runs.jsonl` SHA-256: `{summary['runs_sha256']}`", "",
+        "## Summary", "",
+    ]
     configs = sorted(summary["configs"].items())
     for config_id, stats in configs:
         if _partial_coverage(stats):
