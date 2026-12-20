@@ -146,3 +146,35 @@ def test_run_identity_failed_refresh_keeps_previous_input_digest(tmp_path):
     assert digest != hashlib.sha256(runs.read_bytes()).hexdigest()
     assert json.loads(previous[0])["runs_sha256"] == digest
     assert digest in previous[1].decode()
+
+
+def test_review_source_changes_without_changing_runs_or_scores(tmp_path):
+    raw = b'{"run_id":"r","config_id":"c","success":true,"latency_sec":1}\n'
+    (tmp_path / "runs.jsonl").write_bytes(raw)
+    ledger = tmp_path / "reviews.json"
+    digest = hashlib.sha256(raw).hexdigest()
+    snapshots = []
+    for actor in ["human", "ai"]:
+        event = {"run_id": "r", "actor": actor, "action": "rerun"}
+        data = json.dumps({"runs_sha256": digest, "events": [event]}).encode() + b"\n"
+        ledger.write_bytes(data)
+        write_report(tmp_path, reviews=ledger)
+        summary = json.loads((tmp_path / "summary.json").read_bytes())
+        snapshots.append(summary)
+        assert summary["runs_sha256"] == digest
+        assert summary["reviews_sha256"] == hashlib.sha256(data).hexdigest()
+        assert summary["reviews_sha256"] in (tmp_path / "report.md").read_text()
+    assert snapshots[0]["configs"] == snapshots[1]["configs"]
+    assert snapshots[0]["reviews_sha256"] != snapshots[1]["reviews_sha256"]
+
+
+def test_review_source_empty_then_absent(tmp_path):
+    (tmp_path / "runs.jsonl").write_bytes(b"")
+    ledger = tmp_path / "reviews.json"
+    ledger.write_text(json.dumps({"runs_sha256": hashlib.sha256(b"").hexdigest(), "events": []}))
+    write_report(tmp_path, reviews=ledger)
+    fingerprint = hashlib.sha256(ledger.read_bytes()).hexdigest()
+    assert fingerprint in (tmp_path / "report.md").read_text()
+    write_report(tmp_path)
+    assert json.loads((tmp_path / "summary.json").read_bytes())["reviews_sha256"] is None
+    assert fingerprint not in (tmp_path / "report.md").read_text()

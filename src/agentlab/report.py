@@ -16,7 +16,13 @@ def write_report(results_dir: str | Path, *, reviews: str | Path | None = None) 
     summary = _summarize(runs)
     summary["runs_sha256"] = hashlib.sha256(raw).hexdigest()
     # Review decisions annotate a particular snapshot. They never change its verdicts.
-    summary["reviews"] = _read_reviews(Path(reviews), raw, runs) if reviews is not None else None
+    if reviews is None:
+        summary["reviews"] = None
+        summary["reviews_sha256"] = None
+    else:
+        review_bytes = Path(reviews).read_bytes()
+        summary["reviews"] = _parse_reviews(review_bytes, raw, runs)
+        summary["reviews_sha256"] = hashlib.sha256(review_bytes).hexdigest()
     (results_path / "summary.json").write_text(
         json.dumps(summary, indent=2, sort_keys=True) + "\n",
         encoding="utf-8",
@@ -24,8 +30,8 @@ def write_report(results_dir: str | Path, *, reviews: str | Path | None = None) 
     (results_path / "report.md").write_text(_render_markdown(summary), encoding="utf-8")
 
 
-def _read_reviews(path: Path, raw: bytes, runs: list[dict[str, Any]]) -> dict[str, Any]:
-    log = json.loads(path.read_text(encoding="utf-8"))
+def _parse_reviews(review_bytes: bytes, raw: bytes, runs: list[dict[str, Any]]) -> dict[str, Any]:
+    log = json.loads(review_bytes.decode("utf-8"))
     if not isinstance(log, dict) or set(log) != {"runs_sha256", "events"} or not isinstance(log["events"], list):
         raise ValueError("reviews must contain runs_sha256 and an events list")
     if log["runs_sha256"] != hashlib.sha256(raw).hexdigest():
@@ -198,6 +204,8 @@ def _render_markdown(summary: dict[str, Any]) -> str:
     if reviews is None:
         lines.append("Interventions not recorded. Missing checks do not imply reviewer activity.")
     else:
+        lines.append(f"Review log SHA-256: `{summary['reviews_sha256']}`")
+        lines.append("")
         lines.append(f"Recorded interventions · {len(reviews['events'])} (self-reported, no verdict changes)")
         lines.append("")
         for event in reviews["events"]:

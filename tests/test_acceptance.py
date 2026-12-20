@@ -264,7 +264,11 @@ def test_review_after_partial_acceptance(tmp_path: Path):
     for _ in range(2):
         assert main(["report", str(out), "--reviews", str(ledger)]) == 0
         audited = json.loads((out / "summary.json").read_text(encoding="utf-8"))
-        assert audited == {**initial, "reviews": review}
+        assert audited == {
+            **initial,
+            "reviews": review,
+            "reviews_sha256": hashlib.sha256(ledger.read_bytes()).hexdigest(),
+        }
     assert (out / "runs.jsonl").read_bytes() == raw
     reviewed = (out / "report.md").read_text(encoding="utf-8")
     assert "Recorded interventions · 1" in reviewed
