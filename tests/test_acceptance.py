@@ -378,3 +378,12 @@ def test_unavailable_acceptance_rejects_malformed_exit_code(tmp_path: Path, bad_
     _write_runs(tmp_path / "runs.jsonl", [run])
     with pytest.raises(ValueError, match="acceptance_exit_code"):
         write_report(tmp_path)
+
+
+@pytest.mark.parametrize("second_pass", [True, False])
+def test_replayed_run_id_cannot_change_sample_size(tmp_path, second_pass):
+    runs = [_run("a", True, True, "same"), _run("a", second_pass, second_pass, "same")]
+    _write_runs(tmp_path / "runs.jsonl", runs)
+    with pytest.raises(ValueError, match="duplicate run_id"):
+        write_report(tmp_path)
+    assert not (tmp_path / "summary.json").exists()

@@ -88,12 +88,18 @@ def _group_stats(group_runs: list[dict[str, Any]]) -> dict[str, Any]:
 def _summarize(runs: list[dict[str, Any]]) -> dict[str, Any]:
     by_config: dict[str, list[dict[str, Any]]] = defaultdict(list)
     by_agent_config: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    seen_ids: set[str] = set()
     normalized = []
     for index, run in enumerate(runs):
         if not isinstance(run, dict) or not isinstance(run.get("success"), bool):
             raise ValueError(f"run {index} needs a boolean success value")
         if run.get("requirement_met") is not None and not isinstance(run["requirement_met"], bool):
             raise ValueError(f"run {index} needs a boolean or null requirement_met value")
+        run_id = run.get("run_id")
+        if isinstance(run_id, str) and run_id.strip():
+            if run_id in seen_ids:
+                raise ValueError(f"duplicate run_id at row {index}: expected unique identifiers")
+            seen_ids.add(run_id)
         code = run.get("acceptance_exit_code")
         if code is not None and type(code) is not int:
             raise ValueError(f"run {index} needs an integer or null acceptance_exit_code")
