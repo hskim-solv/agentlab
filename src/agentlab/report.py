@@ -1,15 +1,19 @@
 from __future__ import annotations
 
+import hashlib
 import json
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any
 
 
-def write_report(results_dir: str | Path) -> None:
+def write_report(results_dir: str | Path, *, reviews: str | Path | None = None) -> None:
     results_path = Path(results_dir)
-    runs = _read_runs(results_path / "runs.jsonl")
+    raw = (results_path / "runs.jsonl").read_bytes()
+    runs = [json.loads(line) for line in raw.splitlines() if line.strip()]
     summary = _summarize(runs)
+    # Review decisions annotate a particular snapshot. They never change its verdicts.
+    summary["reviews"] = _read_reviews(Path(reviews), raw, runs) if reviews is not None else None
     (results_path / "summary.json").write_text(
         json.dumps(summary, indent=2, sort_keys=True) + "\n",
         encoding="utf-8",
@@ -17,8 +21,28 @@ def write_report(results_dir: str | Path) -> None:
     (results_path / "report.md").write_text(_render_markdown(summary), encoding="utf-8")
 
 
-def _read_runs(path: Path) -> list[dict[str, Any]]:
-    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+def _read_reviews(path: Path, raw: bytes, runs: list[dict[str, Any]]) -> dict[str, Any]:
+    log = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(log, dict) or set(log) != {"runs_sha256", "events"} or not isinstance(log["events"], list):
+        raise ValueError("reviews must contain runs_sha256 and an events list")
+    if log["runs_sha256"] != hashlib.sha256(raw).hexdigest():
+        raise ValueError("reviews do not match this runs.jsonl snapshot")
+
+    counts = Counter(run.get("run_id") for run in runs)
+    seen = set()
+    for index, event in enumerate(log["events"]):
+        if not isinstance(event, dict) or set(event) != {"run_id", "actor", "action"}:
+            raise ValueError(f"review {index} must contain only run_id, actor and action")
+        run_id, actor, action = event["run_id"], event["actor"], event["action"]
+        if not isinstance(run_id, str) or not run_id.strip() or counts[run_id] != 1:
+            raise ValueError(f"review {index} must reference a unique run_id")
+        if actor not in ("human", "ai") or action not in ("add_check", "request_fix", "rerun"):
+            raise ValueError(f"review {index} has an invalid actor or action")
+        key = (run_id, actor, action)
+        if key in seen:
+            raise ValueError(f"duplicate review at index {index}")
+        seen.add(key)
+    return log
 
 
 def _is_false_pass(run: dict[str, Any]) -> bool:
@@ -32,7 +56,7 @@ def _group_stats(group_runs: list[dict[str, Any]]) -> dict[str, Any]:
     known_costs = [run["estimated_cost_usd"] for run in group_runs if run.get("estimated_cost_usd") is not None]
     checked = [run for run in group_runs if run.get("requirement_met") is not None]
     requirements_met = sum(1 for run in checked if run["requirement_met"])
-    return {
+    stats = {
         "runs": total,
         "successes": successes,
         "pass_rate": successes / total if total else 0.0,
@@ -43,17 +67,26 @@ def _group_stats(group_runs: list[dict[str, Any]]) -> dict[str, Any]:
             else None
         ),
         "acceptance_runs": len(checked),
+        "unchecked_run_ids": sorted(
+            str(run.get("run_id", "?")) for run in group_runs if run.get("requirement_met") is None
+        ),
         "requirements_met": requirements_met,
         # Only reported when every run had an acceptance check; a partial rate would mix measured and unmeasured runs.
         "requirement_rate": requirements_met / total if total and len(checked) == total else None,
         "tests_pass_requirement_miss": sum(1 for run in group_runs if _is_false_pass(run)),
     }
+    stats["recommendation"] = _recommend(stats)
+    return stats
 
 
 def _summarize(runs: list[dict[str, Any]]) -> dict[str, Any]:
     by_config: dict[str, list[dict[str, Any]]] = defaultdict(list)
     by_agent_config: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    for run in runs:
+    for index, run in enumerate(runs):
+        if not isinstance(run, dict) or not isinstance(run.get("success"), bool):
+            raise ValueError(f"run {index} needs a boolean success value")
+        if run.get("requirement_met") is not None and not isinstance(run["requirement_met"], bool):
+            raise ValueError(f"run {index} needs a boolean or null requirement_met value")
         by_config[str(run["config_id"])].append(run)
         by_agent_config[f"{run.get('agent_id', '?')}/{run['config_id']}"].append(run)
 
@@ -65,24 +98,33 @@ def _summarize(runs: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-def _pct(value: float | None) -> str:
-    return "not measured" if value is None else f"{value:.1%}"
+def _requirement_rate(stats: dict[str, Any]) -> str:
+    if _partial_coverage(stats):
+        return f"partial ({stats['acceptance_runs']}/{stats['runs']} checked)"
+    return "not measured" if stats["requirement_rate"] is None else f"{stats['requirement_rate']:.1%}"
 
 
 def _render_markdown(summary: dict[str, Any]) -> str:
-    lines = [
-        "# agentlab Report",
-        "",
-        "## Summary",
-        "",
-        "| Config | Runs | Successes | Pass Rate | Requirement Rate | Avg Latency | Cost-of-Pass | Recommendation |",
-        "|---|---:|---:|---:|---:|---:|---|---|",
-    ]
-    for config_id, stats in sorted(summary["configs"].items()):
+    lines = ["# agentlab Report", "", "## Summary", ""]
+    configs = sorted(summary["configs"].items())
+    for config_id, stats in configs:
+        if _partial_coverage(stats):
+            lines.append(
+                f"**{config_id}** is inconclusive. Only {stats['acceptance_runs']} of {stats['runs']} runs "
+                "had an acceptance check."
+            )
+            lines.append("")
+    lines.extend(
+        [
+            "| Config | Runs | Successes | Pass Rate | Requirement Rate | Avg Latency | Cost-of-Pass | Recommendation |",
+            "|---|---:|---:|---:|---:|---:|---|---|",
+        ]
+    )
+    for config_id, stats in configs:
         cost = "Cost-of-Pass unavailable" if stats["cost_of_pass"] is None else f"${stats['cost_of_pass']:.4f}"
         lines.append(
             f"| {config_id} | {stats['runs']} | {stats['successes']} | {stats['pass_rate']:.1%} | "
-            f"{_pct(stats['requirement_rate'])} | {stats['avg_latency_sec']:.2f}s | {cost} | {_recommend(stats)} |"
+            f"{_requirement_rate(stats)} | {stats['avg_latency_sec']:.2f}s | {cost} | {stats['recommendation']} |"
         )
 
     if any(stats["acceptance_runs"] for stats in summary["configs"].values()):
@@ -92,20 +134,38 @@ def _render_markdown(summary: dict[str, Any]) -> str:
                 "## Requirement Check",
                 "",
                 "Pass Rate comes from `eval_command`. Requirement Rate comes from the separate `acceptance_command`.",
-                "When both exist, recommendations use Requirement Rate.",
+                "Recommendations use Requirement Rate with full coverage and Pass Rate with no checks. "
+                "Partial coverage is inconclusive.",
                 "",
                 "| Agent/Config | Runs | Eval Pass | Requirement Met | Tests Pass, Requirement Missed |",
                 "|---|---:|---:|---:|---:|",
             ]
         )
         for key, stats in sorted(summary["agent_configs"].items()):
-            lines.append(
-                f"| {key} | {stats['runs']} | {stats['successes']} | {stats['requirements_met']}/"
-                f"{stats['acceptance_runs']} | {stats['tests_pass_requirement_miss']} |"
+            met = (
+                f"{stats['requirements_met']}/{stats['acceptance_runs']}"
+                if stats["acceptance_runs"] else "not measured"
             )
+            lines.append(
+                f"| {key} | {stats['runs']} | {stats['successes']} | {met} | {stats['tests_pass_requirement_miss']} |"
+            )
+        for config_id, stats in configs:
+            if _partial_coverage(stats):
+                lines.extend(["", f"Add independent checks for these **{config_id}** runs before deciding.", ""])
+                lines.extend(f"- `{run_id}`" for run_id in stats["unchecked_run_ids"])
         if summary["false_pass_runs"]:
             lines.extend(["", "Runs where tests passed but the requirement was missed:", ""])
             lines.extend(f"- `{run_id}`" for run_id in summary["false_pass_runs"])
+
+    reviews = summary["reviews"]
+    lines.extend(["", "## Review log", ""])
+    if reviews is None:
+        lines.append("Interventions not recorded. Missing checks do not imply reviewer activity.")
+    else:
+        lines.append(f"Recorded interventions · {len(reviews['events'])} (self-reported, no verdict changes)")
+        lines.append("")
+        for event in reviews["events"]:
+            lines.append(f"- `{event['run_id']}` · {event['actor']} · `{event['action']}`")
 
     lines.extend(
         [
@@ -119,8 +179,12 @@ def _render_markdown(summary: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def _partial_coverage(stats: dict[str, Any]) -> bool:
+    return 0 < stats["acceptance_runs"] < stats["runs"]
+
+
 def _recommend(stats: dict[str, Any]) -> str:
-    if stats["runs"] < 5:
+    if stats["runs"] < 5 or _partial_coverage(stats):
         return "inconclusive"
     rate = stats["requirement_rate"] if stats["requirement_rate"] is not None else stats["pass_rate"]
     if rate >= 0.8:

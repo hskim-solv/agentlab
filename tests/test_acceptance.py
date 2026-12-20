@@ -1,12 +1,16 @@
+import hashlib
 import json
 import os
 import shutil
 import subprocess
 import sys
+from dataclasses import replace
+from itertools import product
 from pathlib import Path
 
 import pytest
 
+from agentlab.cli import main
 from agentlab.config import load_task
 from agentlab.models import Agent, ExecutionConfig, Experiment, HarnessConfig, Task
 from agentlab.report import write_report
@@ -180,6 +184,105 @@ def test_report_without_acceptance_keeps_previous_behaviour(tmp_path: Path):
     report = (tmp_path / "report.md").read_text(encoding="utf-8")
     assert "| keep |" in report
     assert "## Requirement Check" not in report
+
+
+def test_recommendations_for_all_five_run_coverage_patterns(tmp_path: Path):
+    # Oracle at the five-run decision threshold, independent of the report helpers.
+    by_pass_count = ("revise", "revise", "selectively enable", "selectively enable", "keep", "keep")
+    expected = {}
+    runs = []
+    for index, pattern in enumerate(product((True, False, None), repeat=5)):
+        config = f"c{index}"
+        if pattern.count(None) == 5:
+            expected[config] = "keep"
+        elif None in pattern:
+            expected[config] = "inconclusive"
+        else:
+            expected[config] = by_pass_count[pattern.count(True)]
+        for i, status in enumerate(pattern):
+            runs.append(dict(_run("a", True, status, f"{config}-{i}"), config_id=config))
+    _write_runs(tmp_path / "runs.jsonl", runs)
+    write_report(tmp_path)
+
+    report = (tmp_path / "report.md").read_text(encoding="utf-8")
+    rows = [line.split("|") for line in report.splitlines() if line.startswith("| c")]
+    assert {row[1].strip(): row[-2].strip() for row in rows} == expected
+    summary = json.loads((tmp_path / "summary.json").read_text(encoding="utf-8"))
+    assert {key: stats["recommendation"] for key, stats in summary["configs"].items()} == expected
+
+
+def test_partial_coverage_requires_review_even_when_all_evals_fail(tmp_path: Path):
+    runs = [_run("a", False, True, "checked")]
+    runs += [_run("b", False, None, f"missing-{i}") for i in range(4)]
+    _write_runs(tmp_path / "runs.jsonl", runs)
+    write_report(tmp_path)
+
+    report = (tmp_path / "report.md").read_text(encoding="utf-8")
+    assert "| inconclusive |" in report
+    assert "partial (1/5 checked)" in report
+    assert "0/0" not in report
+    assert "missing-3" in report
+    assert "not recorded" in report
+
+
+def test_review_after_partial_acceptance(tmp_path: Path):
+    repo = tmp_path / "repo"
+    commit = _git_repo(repo, {"app.txt": "base\n"})
+    first = replace(_task(repo, commit, "grep -Fxq done app.txt"), id="done", eval_command="grep -Fxq ok app.txt")
+    second = replace(first, id="ready", instruction="Write ok and ready to app.txt.", acceptance_command=None)
+    partial = Agent(id="shell", adapter="shell", command="printf 'ok\\n' > app.txt")
+
+    def trial(label, task, agent):
+        tasks = {first.id: first, task.id: task}
+        out = run_experiment(_experiment([agent], repeats=3), tasks, tmp_path / label)
+        assert main(["report", str(out)]) == 0
+        return json.loads((out / "summary.json").read_text(encoding="utf-8"))
+
+    initial = trial("partial", second, partial)
+    out = tmp_path / "partial"
+    report = (out / "report.md").read_text(encoding="utf-8")
+    assert "| inconclusive |" in report
+    assert "partial (3/6 checked)" in report
+    assert "Only 3 of 6 runs" in report
+    assert initial["configs"]["baseline"]["requirement_rate"] is None
+    assert initial["configs"]["baseline"]["cost_of_pass"] is None
+    assert initial["false_pass_runs"] == [f"exp-done-shell-baseline-{i}" for i in range(3)]
+    assert initial["reviews"] is None
+    missing = [f"exp-ready-shell-baseline-{i}" for i in range(3)]
+    assert initial["configs"]["baseline"]["unchecked_run_ids"] == missing
+    assert all(run_id in report for run_id in missing)
+
+    # One declared review action is associated with one triggering run, not all three repeats.
+    second = replace(second, acceptance_command="grep -Fxq ready app.txt")
+    raw = (out / "runs.jsonl").read_bytes()
+    review = {
+        "runs_sha256": hashlib.sha256(raw).hexdigest(),
+        "events": [{"run_id": missing[0], "actor": "ai", "action": "add_check"}],
+    }
+    ledger = tmp_path / "reviews.json"
+    ledger.write_text(json.dumps(review), encoding="utf-8")
+    for _ in range(2):
+        assert main(["report", str(out), "--reviews", str(ledger)]) == 0
+        audited = json.loads((out / "summary.json").read_text(encoding="utf-8"))
+        assert audited == {**initial, "reviews": review}
+    assert (out / "runs.jsonl").read_bytes() == raw
+    reviewed = (out / "report.md").read_text(encoding="utf-8")
+    assert "Recorded interventions · 1" in reviewed
+    assert "add_check" in reviewed
+
+    checked = trial("checked", second, partial)["configs"]["baseline"]
+    fixed = replace(partial, command="printf 'ok\\ndone\\nready\\n' > app.txt")
+    corrected = trial("corrected", second, fixed)["configs"]["baseline"]
+    print()
+    for label, stats in [("partial", initial["configs"]["baseline"]), ("checked", checked), ("corrected", corrected)]:
+        assert stats["successes"] == stats["runs"] == 6
+        print(
+            f"{label} | eval {stats['successes']}/{stats['runs']} | "
+            f"accepted {stats['requirements_met']}/{stats['acceptance_runs']} | {stats['recommendation']}"
+        )
+    print("Recorded action", audited["reviews"]["events"][0])
+    assert (checked["requirements_met"], checked["acceptance_runs"], checked["recommendation"]) == (0, 6, "revise")
+    assert (corrected["requirements_met"], corrected["acceptance_runs"], corrected["recommendation"]) == (6, 6, "keep")
 
 
 def test_spec_gap_example_flags_partial_agent(tmp_path: Path):

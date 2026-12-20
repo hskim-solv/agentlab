@@ -25,6 +25,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     report_parser = subparsers.add_parser("report")
     report_parser.add_argument("results_dir")
+    report_parser.add_argument("--reviews", type=Path, help="JSON review log bound to this runs.jsonl snapshot")
 
     return parser
 
@@ -78,7 +79,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "report":
         from .report import write_report
 
-        write_report(args.results_dir)
+        try:
+            write_report(args.results_dir, reviews=args.reviews)
+        except (OSError, ValueError) as exc:
+            parser.error(str(exc))
         return 0
 
     parser.error(f"command not wired yet: {args.command}")
