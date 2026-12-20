@@ -319,3 +319,62 @@ def test_spec_gap_example_flags_partial_agent(tmp_path: Path):
     assert summary["agent_configs"]["partial/baseline"]["pass_rate"] == 1.0
     assert summary["agent_configs"]["partial/baseline"]["requirement_rate"] == 0.0
     assert summary["agent_configs"]["complete/baseline"]["requirement_rate"] == 1.0
+
+
+@pytest.mark.parametrize(("exit_code", "change"), [
+    (126, "chmod -x check"), (127, "mv check moved"),
+    (1, "true"), (0, "echo done >> app.txt"),
+])
+def test_unavailable_acceptance_and_controls(tmp_path: Path, exit_code: int, change: str):
+    repo = tmp_path / "repo"
+    commit = _git_repo(repo, {"app.txt": "base\n", "check": "#!/bin/sh\ngrep done app.txt\n"})
+    task = replace(_task(repo, commit, "./check"), setup_command="chmod +x check")
+    agent = Agent(id="shell", adapter="shell", command=f"echo ok > app.txt && {change}")
+    results = run_experiment(_experiment([agent], repeats=5), {"t": task}, tmp_path / "results")
+    write_report(results)
+
+    runs = [json.loads(line) for line in (results / "runs.jsonl").read_text().splitlines()]
+    assert len(runs) == 5
+    assert all(row["success"] and row["acceptance_exit_code"] == exit_code for row in runs)
+    summary = json.loads((results / "summary.json").read_text())
+    stats = summary["configs"]["baseline"]
+    if exit_code in (0, 1):
+        assert stats["recommendation"] == ("keep" if exit_code == 0 else "revise")
+        assert stats["acceptance_runs"] == 5
+        assert len(summary["false_pass_runs"]) == 5 * exit_code
+        assert stats["unavailable_checks"] == []
+        return
+    assert all(row["requirement_met"] is None for row in runs)
+    assert summary["false_pass_runs"] == []
+    assert stats["acceptance_runs"] == 0
+    assert stats["recommendation"] == "inconclusive"
+    assert summary["agent_configs"]["shell/baseline"]["recommendation"] == "inconclusive"
+    report = (results / "report.md").read_text()
+    for row in runs:
+        assert f"`{row['run_id']}` (exit {exit_code})" in report
+
+
+@pytest.mark.parametrize("value", [False, True, None])
+def test_unavailable_acceptance_in_old_logs_overrides_verdict(tmp_path: Path, value):
+    runs = [_run("shell", True, True, f"r{i}") for i in range(4)]
+    runs.append(dict(_run("shell", True, value, "r4"), acceptance_exit_code=127))
+    _write_runs(tmp_path / "runs.jsonl", runs)
+    original = (tmp_path / "runs.jsonl").read_bytes()
+    write_report(tmp_path)
+    assert (tmp_path / "runs.jsonl").read_bytes() == original
+    summary = json.loads((tmp_path / "summary.json").read_text())
+    stats = summary["configs"]["baseline"]
+    assert stats["acceptance_runs"] == 4
+    assert stats["unchecked_run_ids"] == ["r4"]
+    assert stats["unavailable_checks"] == [{"run_id": "r4", "exit_code": 127}]
+    assert stats["requirement_rate"] is None
+    assert stats["recommendation"] == "inconclusive"
+    assert summary["false_pass_runs"] == []
+
+
+@pytest.mark.parametrize("bad_code", ["127", False, 126.0, []])
+def test_unavailable_acceptance_rejects_malformed_exit_code(tmp_path: Path, bad_code):
+    run = dict(_run("shell", True, True, "bad"), acceptance_exit_code=bad_code)
+    _write_runs(tmp_path / "runs.jsonl", [run])
+    with pytest.raises(ValueError, match="acceptance_exit_code"):
+        write_report(tmp_path)

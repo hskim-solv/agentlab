@@ -6,6 +6,8 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any
 
+from .models import COMMAND_NOT_RUN_EXIT_CODES
+
 
 def write_report(results_dir: str | Path, *, reviews: str | Path | None = None) -> None:
     results_path = Path(results_dir)
@@ -67,6 +69,10 @@ def _group_stats(group_runs: list[dict[str, Any]]) -> dict[str, Any]:
             else None
         ),
         "acceptance_runs": len(checked),
+        "unavailable_checks": [
+            {"run_id": str(run.get("run_id", "?")), "exit_code": run["acceptance_exit_code"]}
+            for run in group_runs if run.get("acceptance_exit_code") in COMMAND_NOT_RUN_EXIT_CODES
+        ],
         "unchecked_run_ids": sorted(
             str(run.get("run_id", "?")) for run in group_runs if run.get("requirement_met") is None
         ),
@@ -82,18 +88,26 @@ def _group_stats(group_runs: list[dict[str, Any]]) -> dict[str, Any]:
 def _summarize(runs: list[dict[str, Any]]) -> dict[str, Any]:
     by_config: dict[str, list[dict[str, Any]]] = defaultdict(list)
     by_agent_config: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    normalized = []
     for index, run in enumerate(runs):
         if not isinstance(run, dict) or not isinstance(run.get("success"), bool):
             raise ValueError(f"run {index} needs a boolean success value")
         if run.get("requirement_met") is not None and not isinstance(run["requirement_met"], bool):
             raise ValueError(f"run {index} needs a boolean or null requirement_met value")
+        code = run.get("acceptance_exit_code")
+        if code is not None and type(code) is not int:
+            raise ValueError(f"run {index} needs an integer or null acceptance_exit_code")
+        if code in COMMAND_NOT_RUN_EXIT_CODES:
+            # Earlier logs recorded unavailable checks as failed. Preserve the input snapshot.
+            run = {**run, "requirement_met": None}
+        normalized.append(run)
         by_config[str(run["config_id"])].append(run)
         by_agent_config[f"{run.get('agent_id', '?')}/{run['config_id']}"].append(run)
 
     return {
         "configs": {config_id: _group_stats(group) for config_id, group in by_config.items()},
         "agent_configs": {key: _group_stats(group) for key, group in by_agent_config.items()},
-        "false_pass_runs": sorted(str(run.get("run_id", "?")) for run in runs if _is_false_pass(run)),
+        "false_pass_runs": sorted(str(run.get("run_id", "?")) for run in normalized if _is_false_pass(run)),
         "total_runs": len(runs),
     }
 
@@ -127,15 +141,15 @@ def _render_markdown(summary: dict[str, Any]) -> str:
             f"{_requirement_rate(stats)} | {stats['avg_latency_sec']:.2f}s | {cost} | {stats['recommendation']} |"
         )
 
-    if any(stats["acceptance_runs"] for stats in summary["configs"].values()):
+    if any(stats["acceptance_runs"] or stats["unavailable_checks"] for _, stats in configs):
         lines.extend(
             [
                 "",
                 "## Requirement Check",
                 "",
                 "Pass Rate comes from `eval_command`. Requirement Rate comes from the separate `acceptance_command`.",
-                "Recommendations use Requirement Rate with full coverage and Pass Rate with no checks. "
-                "Partial coverage is inconclusive.",
+                "Recommendations use Requirement Rate with full coverage and Pass Rate when no checks were configured. "
+                "Partial coverage or unavailable checks are inconclusive.",
                 "",
                 "| Agent/Config | Runs | Eval Pass | Requirement Met | Tests Pass, Requirement Missed |",
                 "|---|---:|---:|---:|---:|",
@@ -150,9 +164,14 @@ def _render_markdown(summary: dict[str, Any]) -> str:
                 f"| {key} | {stats['runs']} | {stats['successes']} | {met} | {stats['tests_pass_requirement_miss']} |"
             )
         for config_id, stats in configs:
-            if _partial_coverage(stats):
+            unavailable = stats["unavailable_checks"]
+            if unavailable:
+                lines.extend(["", f"Restore and rerun unavailable checks for **{config_id}**.", ""])
+                lines.extend(f"- `{item['run_id']}` (exit {item['exit_code']})" for item in unavailable)
+            missing = set(stats["unchecked_run_ids"]) - {item["run_id"] for item in unavailable}
+            if missing and (_partial_coverage(stats) or unavailable):
                 lines.extend(["", f"Add independent checks for these **{config_id}** runs before deciding.", ""])
-                lines.extend(f"- `{run_id}`" for run_id in stats["unchecked_run_ids"])
+                lines.extend(f"- `{run_id}`" for run_id in sorted(missing))
         if summary["false_pass_runs"]:
             lines.extend(["", "Runs where tests passed but the requirement was missed:", ""])
             lines.extend(f"- `{run_id}`" for run_id in summary["false_pass_runs"])
@@ -184,7 +203,7 @@ def _partial_coverage(stats: dict[str, Any]) -> bool:
 
 
 def _recommend(stats: dict[str, Any]) -> str:
-    if stats["runs"] < 5 or _partial_coverage(stats):
+    if stats["runs"] < 5 or stats["unavailable_checks"] or _partial_coverage(stats):
         return "inconclusive"
     rate = stats["requirement_rate"] if stats["requirement_rate"] is not None else stats["pass_rate"]
     if rate >= 0.8:

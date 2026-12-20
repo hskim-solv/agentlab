@@ -10,11 +10,8 @@ from pathlib import Path
 from .adapters import get_adapter
 from .features import materialize_features
 from .hooks import run_hook_commands
-from .models import Agent, Experiment, HarnessConfig, RunResult, Task
+from .models import COMMAND_NOT_RUN_EXIT_CODES, Agent, Experiment, HarnessConfig, RunResult, Task
 from .workspace import prepare_workspace
-
-
-_COMMAND_NOT_RUN_EXIT_CODES = {126, 127}
 
 
 class TaskValidationError(RuntimeError):
@@ -128,7 +125,10 @@ def _run_one(
         diff_path=str(diff_path),
         hook_events=hook_events,
         acceptance_exit_code=acceptance_exit_code,
-        requirement_met=None if acceptance_exit_code is None else acceptance_exit_code == 0,
+        requirement_met=(
+            None if acceptance_exit_code is None or acceptance_exit_code in COMMAND_NOT_RUN_EXIT_CODES
+            else acceptance_exit_code == 0
+        ),
     )
 
 
@@ -155,7 +155,7 @@ def _validate_task_base(task: Task, results_path: Path, workspace_root: Path) ->
         raise TaskValidationError(
             f"task {task.id!r} is invalid: eval_command already passes at base_commit {task.base_commit}"
         )
-    if result.returncode in _COMMAND_NOT_RUN_EXIT_CODES:
+    if result.returncode in COMMAND_NOT_RUN_EXIT_CODES:
         raise TaskValidationError(
             f"task {task.id!r} is invalid: eval_command could not run at base_commit {task.base_commit} "
             f"(exit code {result.returncode})"
@@ -175,7 +175,7 @@ def _validate_task_base(task: Task, results_path: Path, workspace_root: Path) ->
             raise TaskValidationError(
                 f"task {task.id!r} is invalid: acceptance_command already passes at base_commit {task.base_commit}"
             )
-        if acceptance.returncode in _COMMAND_NOT_RUN_EXIT_CODES:
+        if acceptance.returncode in COMMAND_NOT_RUN_EXIT_CODES:
             raise TaskValidationError(
                 f"task {task.id!r} is invalid: acceptance_command could not run at base_commit "
                 f"{task.base_commit} (exit code {acceptance.returncode})"

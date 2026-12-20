@@ -4,6 +4,10 @@ from dataclasses import dataclass, field
 from typing import Any
 
 
+# Reserved shell statuses for a command that could not be executed.
+COMMAND_NOT_RUN_EXIT_CODES = frozenset({126, 127})
+
+
 @dataclass(frozen=True)
 class Task:
     id: str
