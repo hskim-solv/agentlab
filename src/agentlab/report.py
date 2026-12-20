@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import shutil
 from collections import Counter, defaultdict
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 from .models import COMMAND_NOT_RUN_EXIT_CODES
@@ -23,11 +25,34 @@ def write_report(results_dir: str | Path, *, reviews: str | Path | None = None) 
         review_bytes = Path(reviews).read_bytes()
         summary["reviews"] = _parse_reviews(review_bytes, raw, runs)
         summary["reviews_sha256"] = hashlib.sha256(review_bytes).hexdigest()
-    (results_path / "summary.json").write_text(
-        json.dumps(summary, indent=2, sort_keys=True) + "\n",
-        encoding="utf-8",
-    )
-    (results_path / "report.md").write_text(_render_markdown(summary), encoding="utf-8")
+    _publish_report(results_path, summary)
+
+
+def _publish_report(directory: Path, summary: dict[str, Any]) -> None:
+    """Stage both files and roll back a failed second rename for a single writer.
+
+    The pair is not an atomic snapshot for concurrent readers or process crashes.
+    """
+    target = directory / "summary.json"
+    with TemporaryDirectory(dir=directory) as temp:
+        staged = Path(temp)
+        data = staged / target.name
+        markdown = staged / "report.md"
+        data.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        markdown.write_text(_render_markdown(summary), encoding="utf-8")
+        backup = staged / "previous.json"
+        had_summary = target.exists() or target.is_symlink()
+        if had_summary:
+            shutil.copy2(target, backup, follow_symlinks=False)
+        data.replace(target)
+        try:
+            markdown.replace(directory / markdown.name)
+        except OSError:
+            if had_summary:
+                backup.replace(target)
+            else:
+                target.unlink()
+            raise
 
 
 def _parse_reviews(review_bytes: bytes, raw: bytes, runs: list[dict[str, Any]]) -> dict[str, Any]:

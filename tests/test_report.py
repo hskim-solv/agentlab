@@ -178,3 +178,40 @@ def test_review_source_empty_then_absent(tmp_path):
     write_report(tmp_path)
     assert json.loads((tmp_path / "summary.json").read_bytes())["reviews_sha256"] is None
     assert fingerprint not in (tmp_path / "report.md").read_text()
+
+
+@pytest.mark.parametrize("existing", [False, True])
+@pytest.mark.parametrize("failure", ["write", "replace"])
+def test_report_pair_recovers_from_markdown_failure(tmp_path, monkeypatch, existing, failure):
+    runs = tmp_path / "runs.jsonl"
+    row = {"config_id": "base", "success": True, "latency_sec": 1}
+    runs.write_text(json.dumps(row), encoding="utf-8")
+    if existing:
+        write_report(tmp_path)
+    outputs = [tmp_path / "summary.json", tmp_path / "report.md"]
+    before = [p.read_bytes() if p.exists() else None for p in outputs]
+    runs.write_text(json.dumps(dict(row, success=False)), encoding="utf-8")
+    write, replace = Path.write_text, Path.replace
+
+    def fail_write(path, *args, **kwargs):
+        if path.name == "report.md":
+            raise OSError("injected markdown failure")
+        return write(path, *args, **kwargs)
+
+    def fail_replace(path, target):
+        if target == outputs[1]:
+            raise OSError("injected markdown failure")
+        return replace(path, target)
+
+    with monkeypatch.context() as patch:
+        if failure == "write":
+            patch.setattr(Path, "write_text", fail_write)
+        else:
+            patch.setattr(Path, "replace", fail_replace)
+        with pytest.raises(OSError, match="injected markdown failure"):
+            write_report(tmp_path)
+    assert [p.read_bytes() if p.exists() else None for p in outputs] == before
+    assert set(tmp_path.iterdir()) == ({runs, *outputs} if existing else {runs})
+    write_report(tmp_path)
+    digest = hashlib.sha256(runs.read_bytes()).hexdigest()
+    assert all(digest in p.read_text(encoding="utf-8") for p in outputs)
