@@ -27,7 +27,9 @@ def check_report(results_dir: str | Path, *, reviews: str | Path | None = None) 
     expected = _build_summary(directory, reviews)
     summary, markdown = directory / "summary.json", directory / "report.md"
     versions = {path: _output_version(path) for path in (summary, markdown)}
-    if json.loads(summary.read_bytes()) != expected:
+    # Python equality conflates true, 1 and 1.0. Ignore formatting, not JSON types.
+    saved = json.loads(summary.read_bytes())
+    if json.dumps(saved, sort_keys=True) != json.dumps(expected, sort_keys=True):
         raise ValueError("summary.json does not match the report inputs")
     if markdown.read_text(encoding="utf-8") != _render_markdown(expected):
         raise ValueError("report.md does not match the report inputs")

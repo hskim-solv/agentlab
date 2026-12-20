@@ -312,3 +312,20 @@ def test_check_rejects_replaced_output(tmp_path, monkeypatch, capsys, filename):
     assert error.value.code == 2
     assert filename + " changed during" in capsys.readouterr().err
     assert output.read_bytes() == replacement
+
+
+@pytest.mark.parametrize("value", [True, 1.0])
+def test_check_rejects_changed_summary_types(tmp_path, value, capsys):
+    (tmp_path / "runs.jsonl").write_text(
+        '{"config_id":"c","success":true,"latency_sec":1}\n', encoding="utf-8"
+    )
+    write_report(tmp_path)
+    path = tmp_path / "summary.json"
+    data = json.loads(path.read_bytes())
+    assert type(data["total_runs"]) is int and data["total_runs"] == value
+    data["total_runs"] = value
+    path.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(SystemExit) as exc:
+        main(["report", str(tmp_path), "--check"])
+    assert exc.value.code == 2
+    assert "summary.json" in capsys.readouterr().err
