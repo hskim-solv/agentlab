@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import shutil
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -136,11 +137,14 @@ def _group_stats(group_runs: list[dict[str, Any]]) -> dict[str, Any]:
     known_costs = [run["estimated_cost_usd"] for run in group_runs if run.get("estimated_cost_usd") is not None]
     checked = [run for run in group_runs if run.get("requirement_met") is not None]
     requirements_met = sum(1 for run in checked if run["requirement_met"])
+    avg_latency = sum(float(run["latency_sec"]) for run in group_runs) / total if total else 0.0
+    if not math.isfinite(avg_latency):
+        raise ValueError("expected finite latency after aggregation")
     stats = {
         "runs": total,
         "successes": successes,
         "pass_rate": successes / total if total else 0.0,
-        "avg_latency_sec": sum(float(run["latency_sec"]) for run in group_runs) / total if total else 0.0,
+        "avg_latency_sec": avg_latency,
         "cost_of_pass": (
             sum(float(cost) for cost in known_costs) / successes
             if successes and len(known_costs) == total

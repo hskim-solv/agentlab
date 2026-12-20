@@ -376,3 +376,17 @@ def test_ambiguous_report_inputs_never_published(tmp_path, source):
         write_report(tmp_path, reviews=reviews)
     assert not (tmp_path / "summary.json").exists()
     assert not (tmp_path / "report.md").exists()
+
+
+@pytest.mark.parametrize("values", [["NaN"], ["Infinity"], ["-Infinity"], ["1e999"], ["1e308", "1e308"]])
+def test_nonfinite_latency_preserves_published_pair(tmp_path, values):
+    path = tmp_path / "runs.jsonl"
+    row = '{"config_id":"c","success":true,"latency_sec":%s}\n'
+    path.write_text(row % "0.1", encoding="utf-8")
+    write_report(tmp_path)
+    previous = {p: p.read_bytes() for p in (tmp_path / "summary.json", tmp_path / "report.md")}
+    path.write_text("".join(row % value for value in values), encoding="utf-8")
+    with pytest.raises(ValueError, match="finite latency"):
+        write_report(tmp_path)
+    for p, data in previous.items():
+        assert p.read_bytes() == data
