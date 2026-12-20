@@ -24,6 +24,13 @@ def check_report(results_dir: str | Path, *, reviews: str | Path | None = None) 
         raise ValueError("summary.json does not match the report inputs")
     if (directory / "report.md").read_text(encoding="utf-8") != _render_markdown(expected):
         raise ValueError("report.md does not match the report inputs")
+    # A writer can advance the inputs while we read the pair. This is not a lock.
+    sources = [(directory / "runs.jsonl", expected["runs_sha256"])]
+    if reviews is not None:
+        sources.append((Path(reviews), expected["reviews_sha256"]))
+    for source, digest in sources:
+        if hashlib.sha256(source.read_bytes()).hexdigest() != digest:
+            raise ValueError(f"{source.name} changed during report verification")
 
 
 def _build_summary(results_path: Path, reviews: str | Path | None) -> dict[str, Any]:

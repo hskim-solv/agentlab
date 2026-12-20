@@ -254,3 +254,29 @@ def test_check_saved_pair(tmp_path, mismatch, capsys):
         assert exc.value.code == 2
         assert ("summary.json" if mismatch == "corrupt" else "report.md") in capsys.readouterr().err
     assert snapshot() == before
+
+
+@pytest.mark.parametrize("changed", ["runs.jsonl", "reviews.json"])
+def test_check_detects_input_drift_during_read(tmp_path, monkeypatch, capsys, changed):
+    runs = tmp_path / "runs.jsonl"
+    runs.write_bytes(b'{"run_id":"r","config_id":"c","success":true,"latency_sec":1}\n')
+    reviews = tmp_path / "reviews.json"
+    reviews.write_text(json.dumps({"runs_sha256": hashlib.sha256(runs.read_bytes()).hexdigest(), "events": []}))
+    write_report(tmp_path, reviews=reviews)
+    target = tmp_path / changed
+    original = target.read_bytes()
+    read_text = Path.read_text
+
+    def concurrent_edit(path, *args, **kwargs):
+        result = read_text(path, *args, **kwargs)
+        if path == tmp_path / "report.md":
+            # Change the input generation after both outputs have been read.
+            target.write_bytes(original + b"\n")
+        return result
+
+    monkeypatch.setattr(Path, "read_text", concurrent_edit)
+    with pytest.raises(SystemExit) as error:
+        main(["report", str(tmp_path), "--reviews", str(reviews), "--check"])
+    assert error.value.code == 2
+    assert "changed during" in capsys.readouterr().err
+    assert target.read_bytes() == original + b"\n"
