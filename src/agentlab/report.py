@@ -180,6 +180,9 @@ def _summarize(runs: list[dict[str, Any]]) -> dict[str, Any]:
             raise ValueError(f"run {index} needs a boolean success value")
         if run.get("requirement_met") is not None and not isinstance(run["requirement_met"], bool):
             raise ValueError(f"run {index} needs a boolean or null requirement_met value")
+        cost = run.get("estimated_cost_usd")
+        if cost is not None and type(cost) not in (int, float):
+            raise ValueError(f"run {index} needs a numeric or null estimated_cost_usd")
         if "run_id" in run:
             run_id = run["run_id"]
             if not isinstance(run_id, str) or not run_id or run_id.strip() != run_id:

@@ -430,3 +430,20 @@ def test_cost_guard_keeps_valid_cost_of_pass(tmp_path, costs, successes, expecte
     write_report(tmp_path)
     data = json.loads((tmp_path / "summary.json").read_bytes())
     assert data["configs"]["c"]["cost_of_pass"] == expected
+
+
+@pytest.mark.parametrize("bad_cost", [True, False, "0.25", "", [], {}])
+@pytest.mark.parametrize("success,other", [(True, 0), (False, None)])
+def test_cost_type_rejects_non_numbers_even_for_hidden_costs(tmp_path, bad_cost, success, other):
+    path = tmp_path / "runs.jsonl"
+    row = dict(config_id="c", latency_sec=1, success=success, estimated_cost_usd=other)
+    path.write_text(json.dumps(row) + "\n", encoding="utf-8")
+    write_report(tmp_path)
+    previous = {p: p.read_bytes() for p in (tmp_path / "summary.json", tmp_path / "report.md")}
+    with path.open("a", encoding="utf-8") as stream:
+        stream.write(json.dumps({**row, "estimated_cost_usd": bad_cost}) + "\n")
+
+    with pytest.raises(ValueError, match="run 1 needs a numeric or null estimated_cost_usd"):
+        write_report(tmp_path)
+    for p, data in previous.items():
+        assert p.read_bytes() == data
