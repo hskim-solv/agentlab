@@ -21,12 +21,12 @@ def _output_version(path: Path) -> tuple[int, int, int, int, int]:
     return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
 
 
-def _unique_summary_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+def _unique_keys(pairs: list[tuple[str, Any]], source: str) -> dict[str, Any]:
     # A last-value-wins decoder can hide conflicting results at any depth.
     result: dict[str, Any] = {}
     for key, value in pairs:
         if key in result:
-            raise ValueError("duplicate key in summary.json")
+            raise ValueError(f"duplicate key in {source}")
         result[key] = value
     return result
 
@@ -38,7 +38,7 @@ def check_report(results_dir: str | Path, *, reviews: str | Path | None = None) 
     summary, markdown = directory / "summary.json", directory / "report.md"
     versions = {path: _output_version(path) for path in (summary, markdown)}
     # Python equality conflates true, 1 and 1.0. Ignore formatting, not JSON types.
-    saved = json.loads(summary.read_bytes(), object_pairs_hook=_unique_summary_keys)
+    saved = json.loads(summary.read_bytes(), object_pairs_hook=lambda pairs: _unique_keys(pairs, "summary.json"))
     if json.dumps(saved, sort_keys=True) != json.dumps(expected, sort_keys=True):
         raise ValueError("summary.json does not match the report inputs")
     if markdown.read_text(encoding="utf-8") != _render_markdown(expected):
@@ -57,7 +57,10 @@ def check_report(results_dir: str | Path, *, reviews: str | Path | None = None) 
 
 def _build_summary(results_path: Path, reviews: str | Path | None) -> dict[str, Any]:
     raw = (results_path / "runs.jsonl").read_bytes()
-    runs = [json.loads(line) for line in raw.splitlines() if line.strip()]
+    runs = [
+        json.loads(line, object_pairs_hook=lambda pairs: _unique_keys(pairs, "runs.jsonl"))
+        for line in raw.splitlines() if line.strip()
+    ]
     summary = _summarize(runs)
     summary["runs_sha256"] = hashlib.sha256(raw).hexdigest()
     # Review decisions annotate a particular snapshot. They never change its verdicts.
@@ -99,7 +102,7 @@ def _publish_report(directory: Path, summary: dict[str, Any]) -> None:
 
 
 def _parse_reviews(review_bytes: bytes, raw: bytes, runs: list[dict[str, Any]]) -> dict[str, Any]:
-    log = json.loads(review_bytes.decode("utf-8"))
+    log = json.loads(review_bytes.decode("utf-8"), object_pairs_hook=lambda pairs: _unique_keys(pairs, "reviews"))
     if not isinstance(log, dict) or set(log) != {"runs_sha256", "events"} or not isinstance(log["events"], list):
         raise ValueError("reviews must contain runs_sha256 and an events list")
     if log["runs_sha256"] != hashlib.sha256(raw).hexdigest():

@@ -352,3 +352,27 @@ def test_check_rejects_duplicate_summary_keys(tmp_path, key, capsys):
     assert exc.value.code == 2
     assert "duplicate key in summary.json" in capsys.readouterr().err
     assert path.read_text(encoding="utf-8") == bad
+
+
+@pytest.mark.parametrize("source", ["runs.jsonl", "reviews"])
+def test_ambiguous_report_inputs_never_published(tmp_path, source):
+    row = '{"run_id":"r","config_id":"c","success":true,"latency_sec":1}'
+    if source == "runs.jsonl":
+        row = row.replace('"success":true', '"success":false,"success":true')
+    raw = (row + "\n").encode()
+    (tmp_path / "runs.jsonl").write_bytes(raw)
+    reviews = tmp_path / "reviews.json"
+    event = '{"run_id":"r","actor":"human","action":"rerun"}'
+    if source == "reviews":
+        event = event.replace('"human"', '"ai","actor":"human"')
+    # An ordinary parser silently overwrites the first verdict or reviewer.
+    assert json.loads(row)["success"] is True
+    assert json.loads(event)["actor"] == "human"
+    reviews.write_text(
+        '{"runs_sha256":"' + hashlib.sha256(raw).hexdigest() + '","events":[' + event + ']}',
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="duplicate key in " + source):
+        write_report(tmp_path, reviews=reviews)
+    assert not (tmp_path / "summary.json").exists()
+    assert not (tmp_path / "report.md").exists()
