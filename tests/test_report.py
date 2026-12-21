@@ -466,3 +466,27 @@ def test_latency_type_preserves_published_reports(tmp_path, latency):
         write_report(tmp_path)
     for p, data in previous.items():
         assert p.read_bytes() == data
+
+
+@pytest.mark.parametrize("latency", [-1, -0.125, 10**400])
+def test_latency_range_preserves_published_pair(tmp_path, latency):
+    path = tmp_path / "runs.jsonl"
+    row = dict(config_id="c", success=True, latency_sec=1)
+    path.write_text(json.dumps(row) + "\n", encoding="utf-8")
+    write_report(tmp_path)
+    previous = {p: p.read_bytes() for p in (tmp_path / "summary.json", tmp_path / "report.md")}
+    with path.open("a", encoding="utf-8") as stream:
+        stream.write(json.dumps({**row, "latency_sec": latency}) + "\n")
+
+    with pytest.raises(ValueError, match="run 1 needs a nonnegative finite latency"):
+        write_report(tmp_path)
+    for p, data in previous.items():
+        assert p.read_bytes() == data
+
+
+def test_latency_range_accepts_zero(tmp_path):
+    row = dict(config_id="c", success=True, latency_sec=0)
+    (tmp_path / "runs.jsonl").write_text(json.dumps(row) + "\n", encoding="utf-8")
+    write_report(tmp_path)
+    summary = json.loads((tmp_path / "summary.json").read_text(encoding="utf-8"))
+    assert summary["configs"]["c"]["avg_latency_sec"] == 0
