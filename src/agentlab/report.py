@@ -57,10 +57,18 @@ def check_report(results_dir: str | Path, *, reviews: str | Path | None = None) 
             raise ValueError(f"{path.name} changed during report verification")
 
 
+def _run_float(token: str) -> float:
+    value = float(token)
+    # Inspect the significand only. Exponent digits in 0e-400 do not imply a cost.
+    if value == 0 and token.lower().partition("e")[0].strip("-0."):
+        raise ValueError("runs.jsonl numeric underflow")
+    return value
+
+
 def _build_summary(results_path: Path, reviews: str | Path | None) -> dict[str, Any]:
     raw = (results_path / "runs.jsonl").read_bytes()
     runs = [
-        json.loads(line, object_pairs_hook=lambda pairs: _unique_keys(pairs, "runs.jsonl"))
+        json.loads(line, parse_float=_run_float, object_pairs_hook=lambda pairs: _unique_keys(pairs, "runs.jsonl"))
         for line in raw.splitlines() if line.strip()
     ]
     summary = _summarize(runs)

@@ -551,3 +551,26 @@ def test_cost_underflow_boundary(tmp_path, other, expected):
     write_report(tmp_path)
     summary = json.loads((tmp_path / "summary.json").read_bytes())
     assert summary["configs"]["c"]["cost_of_pass"] == expected
+
+
+@pytest.mark.parametrize("token", ["1e-400", "-1e-400", "0.10E-999"])
+def test_json_underflow_preserves_outputs(tmp_path, token):
+    source = tmp_path / "runs.jsonl"
+    line = '{"config_id":"c","latency_sec":1,"success":true,"estimated_cost_usd":%s}\n'
+    source.write_text(line % "0", encoding="utf-8")
+    write_report(tmp_path)
+    saved = {p: p.read_bytes() for p in (tmp_path / "report.md", tmp_path / "summary.json")}
+    source.write_text(line % token, encoding="utf-8")
+    with pytest.raises(ValueError, match="runs.jsonl.*underflow"):
+        write_report(tmp_path)
+    for path, expected in saved.items():
+        assert path.read_bytes() == expected
+
+
+@pytest.mark.parametrize("token,expected", [("0e-400", 0), ("-0.00E3", 0), ("5e-324", 5e-324)])
+def test_json_underflow_boundary(tmp_path, token, expected):
+    line = '{"config_id":"c","latency_sec":1,"success":true,"estimated_cost_usd":%s}\n'
+    (tmp_path / "runs.jsonl").write_text(line % token, encoding="utf-8")
+    write_report(tmp_path)
+    data = json.loads((tmp_path / "summary.json").read_bytes())
+    assert data["configs"]["c"]["cost_of_pass"] == expected
