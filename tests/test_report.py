@@ -526,3 +526,28 @@ def test_cost_display_preserves_small_positive_values(tmp_path, value, display):
     summary = json.loads((tmp_path / "summary.json").read_bytes())
     assert summary["configs"]["c"]["cost_of_pass"] == value
     assert f"| {display} |" in (tmp_path / "report.md").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("costs", [[5e-324, 0], [0, 5e-324, 0]])
+def test_cost_underflow_keeps_last_report(tmp_path, costs):
+    source = tmp_path / "runs.jsonl"
+    row = dict(config_id="c", latency_sec=1, success=True, estimated_cost_usd=0)
+    source.write_text(json.dumps(row) + "\n", encoding="utf-8")
+    write_report(tmp_path)
+    saved = {p: p.read_bytes() for p in (tmp_path / "report.md", tmp_path / "summary.json")}
+    source.write_text("".join(json.dumps(dict(row, estimated_cost_usd=c)) + "\n" for c in costs), encoding="utf-8")
+    with pytest.raises(ValueError, match="cost_of_pass underflow"):
+        write_report(tmp_path)
+    for path, expected in saved.items():
+        assert path.read_bytes() == expected
+
+
+@pytest.mark.parametrize("other,expected", [(None, None), (5e-324, 5e-324), (0, 0)])
+def test_cost_underflow_boundary(tmp_path, other, expected):
+    row = dict(config_id="c", latency_sec=1, success=True)
+    costs = [0 if other == 0 else 5e-324, other]
+    rows = [json.dumps(dict(row, estimated_cost_usd=c)) for c in costs]
+    (tmp_path / "runs.jsonl").write_text("\n".join(rows) + "\n", encoding="utf-8")
+    write_report(tmp_path)
+    summary = json.loads((tmp_path / "summary.json").read_bytes())
+    assert summary["configs"]["c"]["cost_of_pass"] == expected

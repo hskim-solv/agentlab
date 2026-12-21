@@ -143,6 +143,9 @@ def _group_stats(group_runs: list[dict[str, Any]]) -> dict[str, Any]:
         raise ValueError("expected finite cost") from exc
     if not math.isfinite(total_cost):
         raise ValueError("expected finite cost after aggregation")
+    cost_of_pass = total_cost / successes if successes and len(known_costs) == total else None
+    if total_cost > 0 and cost_of_pass == 0:
+        raise ValueError("cost_of_pass underflow")
     checked = [run for run in group_runs if run.get("requirement_met") is not None]
     requirements_met = sum(1 for run in checked if run["requirement_met"])
     avg_latency = sum(float(run["latency_sec"]) for run in group_runs) / total if total else 0.0
@@ -153,7 +156,7 @@ def _group_stats(group_runs: list[dict[str, Any]]) -> dict[str, Any]:
         "successes": successes,
         "pass_rate": successes / total if total else 0.0,
         "avg_latency_sec": avg_latency,
-        "cost_of_pass": total_cost / successes if successes and len(known_costs) == total else None,
+        "cost_of_pass": cost_of_pass,
         "acceptance_runs": len(checked),
         "unavailable_checks": [
             {"run_id": str(run.get("run_id", "?")), "exit_code": run["acceptance_exit_code"]}
