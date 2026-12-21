@@ -447,3 +447,22 @@ def test_cost_type_rejects_non_numbers_even_for_hidden_costs(tmp_path, bad_cost,
         write_report(tmp_path)
     for p, data in previous.items():
         assert p.read_bytes() == data
+
+
+@pytest.mark.parametrize("latency", [True, False, "0.5", "", None, [], {}, "missing"])
+def test_latency_type_preserves_published_reports(tmp_path, latency):
+    path = tmp_path / "runs.jsonl"
+    row = dict(config_id="c", success=True, latency_sec=0.25)
+    path.write_text(json.dumps(row) + "\n", encoding="utf-8")
+    write_report(tmp_path)
+    previous = {p: p.read_bytes() for p in (tmp_path / "summary.json", tmp_path / "report.md")}
+    invalid = dict(config_id="d", success=False)
+    if latency != "missing":
+        invalid["latency_sec"] = latency
+    with path.open("a", encoding="utf-8") as stream:
+        stream.write(json.dumps(invalid) + "\n")
+
+    with pytest.raises(ValueError, match="run 1 needs a numeric latency_sec"):
+        write_report(tmp_path)
+    for p, data in previous.items():
+        assert p.read_bytes() == data
