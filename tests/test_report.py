@@ -490,3 +490,19 @@ def test_latency_range_accepts_zero(tmp_path):
     write_report(tmp_path)
     summary = json.loads((tmp_path / "summary.json").read_text(encoding="utf-8"))
     assert summary["configs"]["c"]["avg_latency_sec"] == 0
+
+
+@pytest.mark.parametrize("first,success", [(1, True), (None, True), (0, False)])
+def test_negative_estimate_cannot_cancel_or_hide(tmp_path, first, success):
+    path = tmp_path / "runs.jsonl"
+    row = dict(config_id="c", success=success, latency_sec=1, estimated_cost_usd=first)
+    path.write_text(json.dumps(row) + "\n", encoding="utf-8")
+    write_report(tmp_path)
+    previous = {p: p.read_bytes() for p in (tmp_path / "summary.json", tmp_path / "report.md")}
+    with path.open("a", encoding="utf-8") as stream:
+        stream.write(json.dumps({**row, "estimated_cost_usd": -1}) + "\n")
+
+    with pytest.raises(ValueError, match="run 1 needs a nonnegative estimated_cost_usd"):
+        write_report(tmp_path)
+    for p, data in previous.items():
+        assert p.read_bytes() == data

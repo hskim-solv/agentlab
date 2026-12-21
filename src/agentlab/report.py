@@ -189,6 +189,8 @@ def _summarize(runs: list[dict[str, Any]]) -> dict[str, Any]:
         cost = run.get("estimated_cost_usd")
         if cost is not None and type(cost) not in (int, float):
             raise ValueError(f"run {index} needs a numeric or null estimated_cost_usd")
+        if cost is not None and cost < 0:
+            raise ValueError(f"run {index} needs a nonnegative estimated_cost_usd (finite cost)")
         if "run_id" in run:
             run_id = run["run_id"]
             if not isinstance(run_id, str) or not run_id or run_id.strip() != run_id:
