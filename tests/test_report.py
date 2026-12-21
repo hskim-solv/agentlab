@@ -506,3 +506,23 @@ def test_negative_estimate_cannot_cancel_or_hide(tmp_path, first, success):
         write_report(tmp_path)
     for p, data in previous.items():
         assert p.read_bytes() == data
+
+
+@pytest.mark.parametrize(
+    "value,display",
+    [
+        (None, "Cost-of-Pass unavailable"),
+        (0, "$0.0000"),
+        (1e-8, "$1e-08"),
+        (0.000049, "$4.9e-05"),
+        (0.00005, "$0.0001"),
+        (1, "$1.0000"),
+    ],
+)
+def test_cost_display_preserves_small_positive_values(tmp_path, value, display):
+    row = dict(config_id="c", latency_sec=1, success=True, estimated_cost_usd=value)
+    (tmp_path / "runs.jsonl").write_text(json.dumps(row) + "\n", encoding="utf-8")
+    write_report(tmp_path)
+    summary = json.loads((tmp_path / "summary.json").read_bytes())
+    assert summary["configs"]["c"]["cost_of_pass"] == value
+    assert f"| {display} |" in (tmp_path / "report.md").read_text(encoding="utf-8")

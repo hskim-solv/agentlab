@@ -247,7 +247,10 @@ def _render_markdown(summary: dict[str, Any]) -> str:
         ]
     )
     for config_id, stats in configs:
-        cost = "Cost-of-Pass unavailable" if stats["cost_of_pass"] is None else f"${stats['cost_of_pass']:.4f}"
+        value = stats["cost_of_pass"]
+        cost = "Cost-of-Pass unavailable" if value is None else f"${value:.4f}"
+        if value and cost == "$0.0000":
+            cost = f"${value}"
         lines.append(
             f"| {config_id} | {stats['runs']} | {stats['successes']} | {stats['pass_rate']:.1%} | "
             f"{_requirement_rate(stats)} | {stats['avg_latency_sec']:.2f}s | {cost} | {stats['recommendation']} |"
