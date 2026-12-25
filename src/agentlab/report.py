@@ -40,7 +40,7 @@ def check_report(results_dir: str | Path, *, reviews: str | Path | None = None) 
     summary, markdown = directory / "summary.json", directory / "report.md"
     versions = {path: _output_version(path) for path in (summary, markdown)}
     # Python equality conflates true, 1 and 1.0. Ignore formatting, not JSON types.
-    saved = json.loads(summary.read_bytes(), object_pairs_hook=lambda pairs: _unique_keys(pairs, "summary.json"))
+    saved = _load_json(summary.read_bytes(), "summary.json")
     if json.dumps(saved, sort_keys=True) != json.dumps(expected, sort_keys=True):
         raise ValueError("summary.json does not match the report inputs")
     if markdown.read_text(encoding="utf-8") != _render_markdown(expected):
@@ -57,18 +57,26 @@ def check_report(results_dir: str | Path, *, reviews: str | Path | None = None) 
             raise ValueError(f"{path.name} changed during report verification")
 
 
-def _run_float(token: str) -> float:
+def _load_json(raw: bytes, source: str) -> Any:
+    return json.loads(
+        raw,
+        parse_float=lambda token: _report_float(token, source),
+        object_pairs_hook=lambda pairs: _unique_keys(pairs, source),
+    )
+
+
+def _report_float(token: str, source: str) -> float:
     value = float(token)
     # Inspect the significand only. Exponent digits in 0e-400 do not imply a cost.
     if value == 0 and token.lower().partition("e")[0].strip("-0."):
-        raise ValueError("runs.jsonl numeric underflow")
+        raise ValueError(f"{source} numeric underflow")
     return value
 
 
 def _build_summary(results_path: Path, reviews: str | Path | None) -> dict[str, Any]:
     raw = (results_path / "runs.jsonl").read_bytes()
     runs = [
-        json.loads(line, parse_float=_run_float, object_pairs_hook=lambda pairs: _unique_keys(pairs, "runs.jsonl"))
+        _load_json(line, "runs.jsonl")
         for line in raw.splitlines() if line.strip()
     ]
     summary = _summarize(runs)

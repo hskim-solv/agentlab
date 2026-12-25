@@ -574,3 +574,22 @@ def test_json_underflow_boundary(tmp_path, token, expected):
     write_report(tmp_path)
     data = json.loads((tmp_path / "summary.json").read_bytes())
     assert data["configs"]["c"]["cost_of_pass"] == expected
+
+
+def test_summary_underflow(tmp_path):
+    from agentlab.report import check_report
+
+    line = '{"config_id":"c","latency_sec":1,"success":true,"estimated_cost_usd":0}\n'
+    (tmp_path / "runs.jsonl").write_text(line, encoding="utf-8")
+    write_report(tmp_path)
+    path = tmp_path / "summary.json"
+    saved = path.read_text(encoding="utf-8")
+    key = '"cost_of_pass": 0.0'
+    assert key in saved
+    path.write_text(saved.replace(key, '"cost_of_pass": 0e-400'), encoding="utf-8")
+    check_report(tmp_path)
+    path.write_text(saved.replace(key, '"cost_of_pass": 1e-400'), encoding="utf-8")
+    before = path.read_bytes()
+    with pytest.raises(ValueError, match="summary.json.*underflow"):
+        check_report(tmp_path)
+    assert path.read_bytes() == before
