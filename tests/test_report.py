@@ -593,3 +593,21 @@ def test_summary_underflow(tmp_path):
     with pytest.raises(ValueError, match="summary.json.*underflow"):
         check_report(tmp_path)
     assert path.read_bytes() == before
+
+
+def test_group_collision(tmp_path):
+    source = tmp_path / "runs.jsonl"
+    rows = [
+        {"agent_id": "team/a", "config_id": "base", "success": True, "latency_sec": 1},
+        {"agent_id": "team", "config_id": "a/base", "success": False, "latency_sec": 2},
+    ]
+    source.write_text(json.dumps(rows[0]) + "\n", encoding="utf-8")
+    write_report(tmp_path)
+    paths = (tmp_path / "summary.json", tmp_path / "report.md")
+    saved = [path.read_bytes() for path in paths]
+    assert json.loads(saved[0])["agent_configs"]["team/a/base"]["runs"] == 1
+    with source.open("a", encoding="utf-8") as stream:
+        stream.write(json.dumps(rows[1]) + "\n")
+    with pytest.raises(ValueError, match="ambiguous agent/config"):
+        write_report(tmp_path)
+    assert [path.read_bytes() for path in paths] == saved

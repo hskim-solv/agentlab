@@ -193,6 +193,7 @@ def _group_stats(group_runs: list[dict[str, Any]]) -> dict[str, Any]:
 def _summarize(runs: list[dict[str, Any]]) -> dict[str, Any]:
     by_config: dict[str, list[dict[str, Any]]] = defaultdict(list)
     by_agent_config: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    group_ids: dict[str, tuple[str, str]] = {}
     seen_ids: set[str] = set()
     normalized = []
     for index, run in enumerate(runs):
@@ -224,8 +225,13 @@ def _summarize(runs: list[dict[str, Any]]) -> dict[str, Any]:
             # Earlier logs recorded unavailable checks as failed. Preserve the input snapshot.
             run = {**run, "requirement_met": None}
         normalized.append(run)
-        by_config[str(run["config_id"])].append(run)
-        by_agent_config[f"{run.get('agent_id', '?')}/{run['config_id']}"].append(run)
+        agent, config = str(run.get("agent_id", "?")), str(run["config_id"])
+        key = f"{agent}/{config}"
+        # Keep legacy display keys, but never merge distinct pairs containing slashes.
+        if group_ids.setdefault(key, (agent, config)) != (agent, config):
+            raise ValueError(f"ambiguous agent/config key at row {index}")
+        by_config[config].append(run)
+        by_agent_config[key].append(run)
 
     # Legacy logs omit IDs altogether. Mixing formats would bypass replay checks.
     if seen_ids and len(seen_ids) != len(runs):
