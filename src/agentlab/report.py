@@ -226,10 +226,12 @@ def _summarize(runs: list[dict[str, Any]]) -> dict[str, Any]:
             run = {**run, "requirement_met": None}
         normalized.append(run)
         agent, config = run.get("agent_id", "?"), run.get("config_id")
-        if not isinstance(agent, str) or not agent or agent.strip() != agent:
-            raise ValueError(f"run {index} needs a nonempty, trimmed string agent_id")
-        if not isinstance(config, str) or not config or config.strip() != config:
-            raise ValueError(f"run {index} needs a nonempty, trimmed string config_id")
+        for field, value in (("agent_id", agent), ("config_id", config)):
+            if not isinstance(value, str) or not value or value.strip() != value:
+                raise ValueError(f"run {index} needs a nonempty, trimmed string {field}")
+            # Markdown splits on pipes and collapses whitespace in table cells.
+            if "|" in value or " ".join(value.split()) != value:
+                raise ValueError(f"run {index} has an ambiguous table label in {field}")
         key = f"{agent}/{config}"
         # A missing agent displays as "?" but must not merge with a literal "?".
         identity = (run.get("agent_id"), config)

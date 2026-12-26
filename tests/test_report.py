@@ -662,3 +662,19 @@ def test_group_boundary_space(tmp_path, field, value):
     with pytest.raises(ValueError, match=field):
         write_report(tmp_path)
     assert [p.read_bytes() for p in paths] == before
+
+
+@pytest.mark.parametrize("field", ["agent_id", "config_id"])
+@pytest.mark.parametrize("bad", ["base|2", "base  2", "base\n2", "base\t2"])
+def test_group_table_ambiguity_preserves_report(tmp_path, field, bad):
+    row = {"agent_id": "a", "config_id": "b", "success": True, "latency_sec": 1, field: "base 2"}
+    source = tmp_path / "runs.jsonl"
+    source.write_text(json.dumps(row) + "\n", encoding="utf-8")
+    write_report(tmp_path)
+    paths = (tmp_path / "summary.json", tmp_path / "report.md")
+    previous = [p.read_bytes() for p in paths]
+    with source.open("a", encoding="utf-8") as out:
+        out.write(json.dumps({**row, field: bad}) + "\n")
+    with pytest.raises(ValueError, match=field):
+        write_report(tmp_path)
+    assert [p.read_bytes() for p in paths] == previous
