@@ -646,3 +646,19 @@ def test_missing_agent_collision(tmp_path, reverse):
     with pytest.raises(ValueError, match="ambiguous agent/config"):
         write_report(tmp_path)
     assert [path.read_bytes() for path in paths] == saved
+
+
+@pytest.mark.parametrize("field", ["config_id", "agent_id"])
+@pytest.mark.parametrize("value", [" base", "base ", "base\t", " "])
+def test_group_boundary_space(tmp_path, field, value):
+    source = tmp_path / "runs.jsonl"
+    row = {"agent_id": "base", "config_id": "base", "success": True, "latency_sec": 1}
+    source.write_text(json.dumps(row) + "\n", encoding="utf-8")
+    write_report(tmp_path)
+    paths = (tmp_path / "summary.json", tmp_path / "report.md")
+    before = [p.read_bytes() for p in paths]
+    with source.open("a", encoding="utf-8") as out:
+        out.write(json.dumps({**row, field: value, "success": False}) + "\n")
+    with pytest.raises(ValueError, match=field):
+        write_report(tmp_path)
+    assert [p.read_bytes() for p in paths] == before
