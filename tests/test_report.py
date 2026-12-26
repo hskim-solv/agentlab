@@ -628,3 +628,21 @@ def test_group_id_type(tmp_path, field, invalid):
     with pytest.raises(ValueError, match=field):
         write_report(tmp_path)
     assert [path.read_bytes() for path in paths] == saved
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_missing_agent_collision(tmp_path, reverse):
+    source = tmp_path / "runs.jsonl"
+    legacy = {"config_id": "base", "success": True, "latency_sec": 1}
+    explicit = {**legacy, "agent_id": "?", "success": False}
+    rows = [explicit, legacy] if reverse else [legacy, explicit]
+    source.write_text(json.dumps(rows[0]) + "\n", encoding="utf-8")
+    write_report(tmp_path)
+    paths = (tmp_path / "summary.json", tmp_path / "report.md")
+    saved = [path.read_bytes() for path in paths]
+    assert json.loads(saved[0])["agent_configs"]["?/base"]["runs"] == 1
+    with source.open("a", encoding="utf-8") as stream:
+        stream.write(json.dumps(rows[1]) + "\n")
+    with pytest.raises(ValueError, match="ambiguous agent/config"):
+        write_report(tmp_path)
+    assert [path.read_bytes() for path in paths] == saved

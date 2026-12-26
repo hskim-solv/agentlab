@@ -193,7 +193,7 @@ def _group_stats(group_runs: list[dict[str, Any]]) -> dict[str, Any]:
 def _summarize(runs: list[dict[str, Any]]) -> dict[str, Any]:
     by_config: dict[str, list[dict[str, Any]]] = defaultdict(list)
     by_agent_config: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    group_ids: dict[str, tuple[str, str]] = {}
+    group_ids: dict[str, tuple[str | None, str]] = {}
     seen_ids: set[str] = set()
     normalized = []
     for index, run in enumerate(runs):
@@ -231,8 +231,9 @@ def _summarize(runs: list[dict[str, Any]]) -> dict[str, Any]:
         if not isinstance(config, str):
             raise ValueError(f"run {index} needs a string config_id")
         key = f"{agent}/{config}"
-        # Keep legacy display keys, but never merge distinct pairs containing slashes.
-        if group_ids.setdefault(key, (agent, config)) != (agent, config):
+        # A missing agent displays as "?" but must not merge with a literal "?".
+        identity = (run.get("agent_id"), config)
+        if group_ids.setdefault(key, identity) != identity:
             raise ValueError(f"ambiguous agent/config key at row {index}")
         by_config[config].append(run)
         by_agent_config[key].append(run)
