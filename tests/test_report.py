@@ -611,3 +611,20 @@ def test_group_collision(tmp_path):
     with pytest.raises(ValueError, match="ambiguous agent/config"):
         write_report(tmp_path)
     assert [path.read_bytes() for path in paths] == saved
+
+
+@pytest.mark.parametrize("field", ["config_id", "agent_id"])
+@pytest.mark.parametrize("invalid", [1, True, None])
+def test_group_id_type(tmp_path, field, invalid):
+    source = tmp_path / "runs.jsonl"
+    row = {"agent_id": "a", "config_id": "base", "success": True, "latency_sec": 1}
+    row[field] = str(invalid)
+    source.write_text(json.dumps(row) + "\n", encoding="utf-8")
+    write_report(tmp_path)
+    paths = (tmp_path / "summary.json", tmp_path / "report.md")
+    saved = [path.read_bytes() for path in paths]
+    with source.open("a", encoding="utf-8") as stream:
+        stream.write(json.dumps({**row, field: invalid, "success": False}) + "\n")
+    with pytest.raises(ValueError, match=field):
+        write_report(tmp_path)
+    assert [path.read_bytes() for path in paths] == saved

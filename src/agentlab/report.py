@@ -225,7 +225,11 @@ def _summarize(runs: list[dict[str, Any]]) -> dict[str, Any]:
             # Earlier logs recorded unavailable checks as failed. Preserve the input snapshot.
             run = {**run, "requirement_met": None}
         normalized.append(run)
-        agent, config = str(run.get("agent_id", "?")), str(run["config_id"])
+        agent, config = run.get("agent_id", "?"), run.get("config_id")
+        if not isinstance(agent, str):
+            raise ValueError(f"run {index} needs a string agent_id")
+        if not isinstance(config, str):
+            raise ValueError(f"run {index} needs a string config_id")
         key = f"{agent}/{config}"
         # Keep legacy display keys, but never merge distinct pairs containing slashes.
         if group_ids.setdefault(key, (agent, config)) != (agent, config):
