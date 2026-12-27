@@ -43,7 +43,59 @@ def _summarize(runs: list[dict[str, Any]]) -> dict[str, Any]:
             ),
         }
 
-    return {"configs": configs, "total_runs": len(runs)}
+    return {
+        "configs": configs,
+        "total_runs": len(runs),
+        "paired_vs_baseline": _paired_outcomes(grouped),
+    }
+
+
+def _paired_outcomes(groups: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
+    """Pair exactly one run per arm for each task, agent and repeat."""
+    if "baseline" not in groups:
+        return {}
+
+    def index(rows: list[dict[str, Any]]):
+        by_key: dict[tuple[str, str, int], list[bool]] = defaultdict(list)
+        invalid = 0
+        for row in rows:
+            task, agent, repeat = row.get("task_id"), row.get("agent_id"), row.get("repeat_index")
+            if (not all(isinstance(x, str) and x.strip() for x in (task, agent))
+                    or type(repeat) is not int or repeat < 0
+                    or type(row.get("success")) is not bool):
+                invalid += 1
+                continue
+            by_key[(task, agent, repeat)].append(row["success"])
+        return by_key, invalid
+
+    base, bad_base = index(groups["baseline"])
+    outcomes = {}
+    for name, rows in sorted(groups.items()):
+        if name == "baseline":
+            continue
+        other, bad_other = index(rows)
+        paired = unpaired = ambiguous = 0
+        gains, regressions = [], []
+        for key in sorted(base.keys() | other.keys()):
+            a, b = base.get(key, []), other.get(key, [])
+            if len(a) > 1 or len(b) > 1:
+                ambiguous += 1
+            elif not a or not b:
+                unpaired += 1
+            else:
+                paired += 1
+                if a[0] != b[0]:
+                    changed = gains if b[0] else regressions
+                    changed.append({"task_id": key[0], "agent_id": key[1], "repeat_index": key[2]})
+        outcomes[name] = {
+            "paired": paired,
+            "unpaired": unpaired,
+            "ambiguous": ambiguous,
+            "invalid_rows": bad_base + bad_other,
+            "gains": gains,
+            "regressions": regressions,
+        }
+    return outcomes
 
 
 def _render_markdown(summary: dict[str, Any]) -> str:
@@ -62,6 +114,19 @@ def _render_markdown(summary: dict[str, Any]) -> str:
             f"| {config_id} | {stats['runs']} | {stats['successes']} | {stats['pass_rate']:.1%} | "
             f"{stats['avg_latency_sec']:.2f}s | {cost} | {recommendation} |"
         )
+    if summary["paired_vs_baseline"]:
+        lines.extend([
+            "", "## Matched outcomes vs baseline", "",
+            "| Config | Pairs | Gains | Regressions | Unpaired keys | Duplicate keys | Invalid rows |",
+            "|---|---:|---:|---:|---:|---:|---:|",
+        ])
+        for name, pair in summary["paired_vs_baseline"].items():
+            lines.append(
+                f"| {name} | {pair['paired']} | {len(pair['gains'])} | {len(pair['regressions'])} | "
+                f"{pair['unpaired']} | {pair['ambiguous']} | {pair['invalid_rows']} |"
+            )
+        lines.extend(["", "Match by task, agent and repeat. See summary.json for changed keys.",
+                      "A zero pair count means no comparison. The raw pass rates above use all runs."])
     lines.extend(
         [
             "",
